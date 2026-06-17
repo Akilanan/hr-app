@@ -1,0 +1,80 @@
+name: Nightly DB Backup
+
+# Encrypted nightly pg_dump of the production Supabase Postgres → uploaded as a
+# private, retained GitHub Actions artifact. Supabase's free tier has no managed
+# backups, so this is the recovery path for the salary/HR data.
+#
+# Secrets required (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL    session-pooler connection string (port 5432, with password)
+#   BACKUP_PASSPHRASE  AES-256 passphrase used to encrypt the dump
+#
+# Restore: see docs/BACKUP_RESTORE.md.
+
+on:
+  schedule:
+    - cron: '30 19 * * *' # 19:30 UTC nightly ≈ 01:00 IST (off-peak)
+  workflow_dispatch: {} # allow manual runs (used to verify the pipeline)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install PostgreSQL 17 client (must match the Supabase server major)
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/pgdg.gpg
+          echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+
+      - name: Dump, verify, and encrypt
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ] || [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+            echo "::error::Missing SUPABASE_DB_URL or BACKUP_PASSPHRASE secret."; exit 1
+          fi
+          STAMP="$(date -u +%Y%m%d-%H%M%S)"
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+
+          # Compressed custom-format dump of the app schema only (skips Supabase
+          # internal schemas the app role can't read).
+          pg_dump "$SUPABASE_DB_URL" \
+            --schema=public --no-owner --no-acl \
+            --format=custom --file=backup.dump
+
+          # Sanity gate: a real backup must contain the core tables' DATA, else fail
+          # loudly rather than archive an empty/broken dump.
+          for t in Employee User SalaryChange Department; do
+            pg_restore --list backup.dump | grep -q "TABLE DATA public \"$t\"" \
+              || pg_restore --list backup.dump | grep -q "TABLE DATA public $t" \
+              || { echo "::error::dump is missing data for table $t"; exit 1; }
+          done
+          echo "Dump OK ($(du -h backup.dump | cut -f1)), all core tables present."
+
+          # Encrypt at rest (AES-256, PBKDF2). The artifact is useless without the passphrase.
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -in backup.dump -out "db-backup-${STAMP}.dump.enc" -pass env:BACKUP_PASSPHRASE
+          rm -f backup.dump
+          echo "Encrypted artifact: db-backup-${STAMP}.dump.enc ($(du -h db-backup-${STAMP}.dump.enc | cut -f1))"
+
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ env.STAMP }}
+          path: db-backup-${{ env.STAMP }}.dump.enc
+          retention-days: 90
+          if-no-files-found: error

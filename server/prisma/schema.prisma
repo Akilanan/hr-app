@@ -157,6 +157,7 @@ model PerformanceReview {
   updatedAt           DateTime  @updatedAt
 
   @@index([employeeId])
+  @@index([reviewerId]) // covering index for the reviewer FK (overview joins reviewer)
   @@index([reviewDate])
 }
 
