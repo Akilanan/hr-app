@@ -36,7 +36,10 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
-          pg_dump --version
+          # Ubuntu's pg_dump is a version-wrapper that defaults to the pre-installed
+          # pg16; put the pg17 binaries first so pg_dump/pg_restore match the server.
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/17/bin/pg_dump --version
 
       - name: Dump, verify, and encrypt
         env:
