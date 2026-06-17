@@ -114,7 +114,7 @@ export default function Monitoring() {
       <div className="grid cols-2 mt-2">
         <div className="card">
           <div className="card-header">
-            <h3>Top performers</h3>
+            <h2>Top performers</h2>
             <span className="card-title-sub">By average review rating</span>
           </div>
           <div className="card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

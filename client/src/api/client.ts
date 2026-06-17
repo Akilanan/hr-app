@@ -21,15 +21,37 @@ function purgeLegacyStorage() {
   }
 }
 
+// A non-sensitive hint (NOT a token) marking that this device has authenticated, so
+// the app only attempts a cookie bootstrap when a session plausibly exists — avoiding
+// a guaranteed 401 (and a console error) for first-time / logged-out visitors.
+const SEEN_KEY = 'pms_seen';
+export function hasSeenSession(): boolean {
+  try {
+    return localStorage.getItem(SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function setSeen(v: boolean) {
+  try {
+    if (v) localStorage.setItem(SEEN_KEY, '1');
+    else localStorage.removeItem(SEEN_KEY);
+  } catch {
+    /* localStorage unavailable */
+  }
+}
+
 /** Persist the access token returned by /auth/login, /auth/refresh, or change-password. */
 export function setSession(s: { token: string }) {
   setToken(s.token);
+  setSeen(true);
   purgeLegacyStorage();
 }
 
 /** Clear the in-memory session. (The server clears the refresh cookie on logout.) */
 export function clearSession() {
   setToken(null);
+  setSeen(false);
   purgeLegacyStorage();
 }
 
@@ -63,10 +85,12 @@ export function refreshAccessToken(): Promise<string | null> {
           withCredentials: true,
         });
         setToken(r.data.token);
+        setSeen(true);
         purgeLegacyStorage();
         return r.data.token as string;
       } catch {
         setToken(null);
+        setSeen(false);
         return null;
       }
     })().finally(() => {

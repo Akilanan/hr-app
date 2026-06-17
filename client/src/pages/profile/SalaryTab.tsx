@@ -48,7 +48,7 @@ export default function SalaryTab({ employee, manage, onChanged }: TabProps) {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>Salary changes</h3>
+            <h2>Salary changes</h2>
             <span className="card-title-sub">Compensation change log</span>
           </div>
           {manage && (

@@ -22,7 +22,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="toast-wrap" aria-label="Notifications">
+      <div className="toast-wrap" role="region" aria-label="Notifications">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.type}`} role={t.type === 'error' ? 'alert' : 'status'}>
             <Icon name={ICON[t.type]} size={16} />

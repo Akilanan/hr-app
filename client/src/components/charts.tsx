@@ -22,7 +22,7 @@ export function ChartCard({
     <div className="card">
       <div className="card-header">
         <div>
-          <h3>{title}</h3>
+          <h2>{title}</h2>
           {subtitle && <div className="card-title-sub">{subtitle}</div>}
         </div>
         {action}

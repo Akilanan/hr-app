@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, refreshAccessToken, setSession, clearSession } from '../api/client';
+import { api, refreshAccessToken, setSession, clearSession, hasSeenSession } from '../api/client';
 import type { AuthUser, Role } from '../api/types';
 
 interface AuthCtx {
@@ -22,6 +22,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // session from the httpOnly refresh cookie: mint a fresh access token, then load
     // the user. No valid cookie → stay logged out.
     (async () => {
+      // Only attempt the cookie bootstrap if this device has signed in before —
+      // a first-time/logged-out visitor has no session, so skipping avoids a
+      // guaranteed 401 (and the console error Lighthouse flags).
+      if (!hasSeenSession()) {
+        setLoading(false);
+        return;
+      }
       const token = await refreshAccessToken();
       if (token) {
         try {

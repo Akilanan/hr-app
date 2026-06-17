@@ -270,7 +270,7 @@ function Panel({ title, sub, children }: { title: string; sub?: string; children
   return (
     <div className="panel">
       <div className="panel-head">
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         {sub && <div className="ph-sub">{sub}</div>}
       </div>
       {children}

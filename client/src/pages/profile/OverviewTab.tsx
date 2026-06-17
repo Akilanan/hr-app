@@ -123,7 +123,7 @@ export default function OverviewTab({ employee }: TabProps) {
 
       <div className="card mt-2">
         <div className="card-header">
-          <h3>Performance rating trend</h3>
+          <h2>Performance rating trend</h2>
           <span className="card-title-sub">Overall review scores</span>
         </div>
         <div className="card-pad">

@@ -44,7 +44,7 @@ export default function CareerTab({ employee, manage }: TabProps) {
     <div className="card">
       <div className="card-header">
         <div>
-          <h3>Career growth</h3>
+          <h2>Career growth</h2>
           <span className="card-title-sub">Milestones, achievements & development</span>
         </div>
         {manage && (

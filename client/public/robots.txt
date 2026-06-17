@@ -1,0 +1,3 @@
+# PeopleHub is a private internal HR system — it should not be search-indexed.
+User-agent: *
+Disallow: /

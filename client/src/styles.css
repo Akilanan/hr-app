@@ -97,7 +97,10 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   background: var(--canvas);
-  overflow-x: hidden;
+  /* `clip` (not `hidden`) prevents horizontal overflow WITHOUT forcing overflow-y to
+     `auto` — `hidden` made <body> a second scroll container, so the page showed a
+     redundant double scrollbar on the right alongside the html one. */
+  overflow-x: clip;
 }
 /* film-grain overlay — breaks digital flatness on every surface */
 body::after {
@@ -329,6 +332,7 @@ svg {
   padding: 16px 20px;
   border-bottom: 1px solid var(--border);
 }
+.card-header h2,
 .card-header h3 {
   font-size: 13px;
   font-weight: 600;

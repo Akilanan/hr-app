@@ -30,7 +30,7 @@ export default function HistoryTab({ employee, manage }: TabProps) {
     <div className="card">
       <div className="card-header">
         <div>
-          <h3>History Card</h3>
+          <h2>History Card</h2>
           <span className="card-title-sub">Complete activity timeline</span>
         </div>
         <div className="row">

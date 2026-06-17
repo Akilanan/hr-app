@@ -56,7 +56,7 @@ export default function FinancialTab({ employee, manage }: TabProps) {
     <div className="card">
       <div className="card-header">
         <div>
-          <h3>Financial growth</h3>
+          <h2>Financial growth</h2>
           <span className="card-title-sub">
             Total compensation over time
             {growth != null && first && ` · +${growth}% since ${new Date(first.periodDate).getFullYear()}`}

@@ -33,7 +33,7 @@ export default function PromotionsTab({ employee, manage, onChanged }: TabProps)
     <div className="card">
       <div className="card-header">
         <div>
-          <h3>Promotion history</h3>
+          <h2>Promotion history</h2>
           <span className="card-title-sub">Title & level progression</span>
         </div>
         {manage && (

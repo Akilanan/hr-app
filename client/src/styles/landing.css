@@ -10,7 +10,9 @@
   --ink: #1c1917;
   --text: #44403c;
   --muted: #57534e;
-  --faint: #8a8178;
+  /* #8a8178 was only 3.6:1 on the ivory bg (fails WCAG AA). Darkened to ~5.4:1
+     while staying clearly lighter than --muted, preserving the visual hierarchy. */
+  --faint: #6b6258;
   --bg: #faf8f4;
   --bg-2: #f5f2ec;
   --card: #ffffff;
@@ -458,15 +460,16 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  color: var(--muted);
+  /* Use the compliant --faint directly instead of --muted at opacity:0.75, which
+     blended to #807c78 (3.9:1, fails AA). --faint is 5.4:1; hover darkens to ink. */
+  color: var(--faint);
   font-family: var(--display);
   font-weight: 600;
   font-size: 16px;
-  opacity: 0.75;
-  transition: opacity 0.16s;
+  transition: color 0.16s;
 }
 .lp-logo-chip:hover {
-  opacity: 1;
+  color: var(--ink);
 }
 .lp-logo-chip i {
   width: 26px;
@@ -857,7 +860,7 @@
   max-width: 34ch;
   line-height: 1.6;
 }
-.lp-footer h4 {
+.lp-footer h3 {
   font-family: var(--mono);
   font-size: 11px;
   text-transform: uppercase;

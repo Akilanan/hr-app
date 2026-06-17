@@ -103,6 +103,7 @@ export default function Landing() {
         </div>
       </nav>
 
+      <main id="main">
       {/* Hero */}
       <header className="lp-hero" id="top">
         <div className="lp-container">
@@ -307,7 +308,7 @@ export default function Landing() {
             <div className="lp-quotes">
               {QUOTES.map((q) => (
                 <div className="lp-quote" key={q.n}>
-                  <div className="stars" aria-label="5 out of 5 stars">
+                  <div className="stars" role="img" aria-label="5 out of 5 stars">
                     {[0, 1, 2, 3, 4].map((i) => (
                       <Icon key={i} name="star" size={15} fill="currentColor" />
                     ))}
@@ -344,6 +345,7 @@ export default function Landing() {
           </Reveal>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
       <footer className="lp-footer">
@@ -356,7 +358,7 @@ export default function Landing() {
               <p className="blurb">People management & performance — history, promotions, pay, reviews, goals and live dashboards in one calm workspace.</p>
             </div>
             <div>
-              <h4>Product</h4>
+              <h3>Product</h3>
               <ul>
                 <li><a href="#features">Features</a></li>
                 <li><a href="#roles">Roles</a></li>
@@ -365,7 +367,7 @@ export default function Landing() {
               </ul>
             </div>
             <div>
-              <h4>Company</h4>
+              <h3>Company</h3>
               <ul>
                 <li><a href="#top">About</a></li>
                 <li><a href="#top">Careers</a></li>
@@ -373,7 +375,7 @@ export default function Landing() {
               </ul>
             </div>
             <div>
-              <h4>Resources</h4>
+              <h3>Resources</h3>
               <ul>
                 <li><a href="#top">Docs</a></li>
                 <li><a href="#top">Changelog</a></li>
