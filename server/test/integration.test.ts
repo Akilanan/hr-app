@@ -160,15 +160,22 @@ async function main() {
       assert.equal(forbidden.status, 403);
     });
 
-    await test('manager PATCH cannot change status (manager-strip)', async () => {
+    await test('manager PATCH cannot change status / email / employeeCode (manager-strip)', async () => {
       const r = await req('PATCH', `/employees/${report.id}`, {
         token: mgr.token,
-        body: { jobTitle: 'Senior Software Engineer', status: 'TERMINATED' },
+        body: {
+          jobTitle: 'Senior Software Engineer',
+          status: 'TERMINATED',
+          email: 'hijacked@evil.com',
+          employeeCode: 'HACK1',
+        },
       });
       assert.equal(r.status, 200);
       const after = await req('GET', `/employees/${report.id}`, { token: admin.token });
       assert.equal(after.data.data.jobTitle, 'Senior Software Engineer'); // allowed field applied
       assert.equal(after.data.data.status, 'ACTIVE'); // privileged field stripped
+      assert.equal(after.data.data.email, 'rita@test.com'); // login identity NOT changeable by a manager
+      assert.equal(after.data.data.employeeCode, 'R1'); // identity field stripped
     });
 
     /* --------------------------- review acknowledge ---------------------- */
@@ -216,6 +223,73 @@ async function main() {
         body: { overallRating: 1 },
       });
       assert.equal(r.status, 403);
+    });
+
+    await test('employee CANNOT acknowledge a DRAFT (unsubmitted) review (403)', async () => {
+      const draft = await req('POST', `/employees/${report.id}/reviews`, {
+        token: mgr.token,
+        body: { periodStart: '2023-01-01', periodEnd: '2023-12-31', overallRating: 3, status: 'DRAFT' },
+      });
+      assert.equal(draft.status, 201);
+      const ack = await req('PATCH', `/reviews/${draft.data.data.id}`, {
+        token: emp.token,
+        body: { status: 'ACKNOWLEDGED' },
+      });
+      assert.equal(ack.status, 403); // can only acknowledge a SUBMITTED review
+    });
+
+    /* --------------------- deep-check regressions (security) ------------- */
+    await test('directory search is case-insensitive (Postgres regression)', async () => {
+      const r = await req('GET', '/employees?search=mary', { token: admin.token });
+      assert.equal(r.status, 200);
+      assert.ok(
+        r.data.data.some((e: { firstName: string }) => e.firstName === 'Mary'),
+        'lowercase "mary" should match "Mary"',
+      );
+    });
+
+    await test('MANAGER does not receive org salary aggregates; ADMIN/HR do', async () => {
+      const asMgr = await req('GET', '/dashboard/overview', { token: mgr.token });
+      assert.equal(asMgr.status, 200);
+      assert.equal(asMgr.data.data.compensation, null); // comp hidden from managers
+      assert.ok(asMgr.data.data.byDepartment.every((d: { avgSalary: unknown }) => d.avgSalary === null));
+      const asAdmin = await req('GET', '/dashboard/overview', { token: admin.token });
+      assert.equal(typeof asAdmin.data.data.compensation.avgSalary, 'number'); // ADMIN sees comp
+    });
+
+    await test('financial-growth edit is written to the audit timeline', async () => {
+      const post = await req('POST', `/employees/${report.id}/financial-growth`, {
+        token: mgr.token,
+        body: { periodDate: '2025-01-01', baseSalary: 1_200_000, bonus: 100_000, equity: 50_000 },
+      });
+      assert.equal(post.status, 200);
+      const hist = await req('GET', `/employees/${report.id}/history`, { token: admin.token });
+      assert.equal(hist.status, 200);
+      assert.ok(
+        hist.data.data.some((e: { title: string }) => e.title.includes('Total compensation')),
+        'financial-growth POST should append a timeline event',
+      );
+    });
+
+    await test('mustChangePassword is enforced server-side, not just in the UI', async () => {
+      // Create an account stuck on a temp password (as admin-provisioned accounts are).
+      await prisma.user.create({
+        data: { email: 'mustchange@test.com', passwordHash: pw, role: 'EMPLOYEE', mustChangePassword: true },
+      });
+      const sess = (await login('mustchange@test.com')).data;
+      // Blocked from data routes with a machine-readable code…
+      const blocked = await req('GET', '/employees', { token: sess.token });
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.data.details?.code, 'PASSWORD_CHANGE_REQUIRED');
+      // …but /auth/me still works so the app can route them to the change-password screen…
+      assert.equal((await req('GET', '/auth/me', { token: sess.token })).status, 200);
+      // …and after changing it, full access is restored.
+      const changed = await req('POST', '/auth/change-password', {
+        token: sess.token,
+        body: { currentPassword: 'testpass123', newPassword: 'brand-new-pass-1' },
+      });
+      assert.equal(changed.status, 200);
+      assert.equal((await req('GET', '/employees', { token: changed.data.token })).status, 200);
     });
 
     /* ------------------------------- refresh ----------------------------- */

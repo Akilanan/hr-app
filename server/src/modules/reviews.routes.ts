@@ -121,11 +121,14 @@ router.patch(
 
     // Employees may only acknowledge their own review; managers/HR can edit fully.
     if (!manages) {
+      // An employee may acknowledge ONLY their own review, ONLY a status change,
+      // and ONLY once it has actually been submitted to them (not a draft).
       const onlyAcknowledging =
         isOwnReview &&
+        review.status === 'SUBMITTED' &&
         data.status === 'ACKNOWLEDGED' &&
         Object.keys(data).every((k) => k === 'status');
-      assertPermission(onlyAcknowledging, 'You can only acknowledge your own review');
+      assertPermission(onlyAcknowledging, 'You can only acknowledge your own submitted review');
     }
 
     const updated = await prisma.$transaction(async (tx) => {

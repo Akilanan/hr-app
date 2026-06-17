@@ -193,8 +193,9 @@ export interface EmployeeSummary {
 
 export interface DashboardOverview {
   headcount: { total: number; active: number; onLeave: number; terminated: number };
-  compensation: { totalSpend: number; avgSalary: number; currency: string; mixedCurrencies: boolean };
-  byDepartment: { departmentId: string | null; department: string; headcount: number; avgSalary: number }[];
+  // Salary aggregates are null for MANAGER (confidential — ADMIN/HR only).
+  compensation: { totalSpend: number; avgSalary: number; currency: string; mixedCurrencies: boolean } | null;
+  byDepartment: { departmentId: string | null; department: string; headcount: number; avgSalary: number | null }[];
   byEmploymentType: { type: string; count: number }[];
   promotionsThisYear: number;
   salaryChangesThisYear: number;

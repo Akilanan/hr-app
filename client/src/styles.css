@@ -415,18 +415,6 @@ svg {
   color: var(--text-muted);
   border: 1px solid var(--border-soft);
 }
-.icon-circle {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  background: var(--gray-soft);
-  color: var(--text-muted);
-  border: 1px solid var(--border-soft);
-}
-
 /* --------------------------------- Badges ---------------------------------- */
 .badge {
   display: inline-flex;

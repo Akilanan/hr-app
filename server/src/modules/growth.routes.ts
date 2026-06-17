@@ -53,24 +53,31 @@ router.post(
     // Idempotent "set this period's metric" — a single atomic upsert. (A prior
     // findUnique pre-check used only to pick 200-vs-201 had a TOCTOU race under
     // concurrent writes; the upsert is the atomic source of truth, so we always 200.)
-    const metric = await prisma.financialGrowthMetric.upsert({
-      where: { employeeId_periodDate: { employeeId: employee.id, periodDate: data.periodDate } },
-      update: {
-        baseSalary: data.baseSalary,
-        bonus: data.bonus,
-        equity: data.equity,
-        totalCompensation: total,
-        currency: data.currency ?? employee.currency,
-      },
-      create: {
+    // Compensation edits are audited on the timeline, like base-salary changes.
+    const currency = data.currency ?? employee.currency;
+    const metric = await prisma.$transaction(async (tx) => {
+      const m = await tx.financialGrowthMetric.upsert({
+        where: { employeeId_periodDate: { employeeId: employee.id, periodDate: data.periodDate } },
+        update: { baseSalary: data.baseSalary, bonus: data.bonus, equity: data.equity, totalCompensation: total, currency },
+        create: {
+          employeeId: employee.id,
+          periodDate: data.periodDate,
+          baseSalary: data.baseSalary,
+          bonus: data.bonus,
+          equity: data.equity,
+          totalCompensation: total,
+          currency,
+        },
+      });
+      await recordHistoryTx(tx, {
         employeeId: employee.id,
-        periodDate: data.periodDate,
-        baseSalary: data.baseSalary,
-        bonus: data.bonus,
-        equity: data.equity,
-        totalCompensation: total,
-        currency: data.currency ?? employee.currency,
-      },
+        eventType: 'SALARY_CHANGE',
+        title: `Total compensation recorded (${currency} ${total.toLocaleString()})`,
+        metadata: { totalCompensation: total, baseSalary: data.baseSalary, bonus: data.bonus, equity: data.equity, currency },
+        occurredAt: data.periodDate,
+        createdBy: req.user!.email,
+      });
+      return m;
     });
     res.status(200).json({ data: metric });
   }),

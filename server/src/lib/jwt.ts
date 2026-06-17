@@ -33,7 +33,9 @@ export function signRefreshToken(userId: string, tokenVersion: number): string {
 
 /** Verify an access token. Legacy tokens (no `typ`) are treated as access. */
 export function verifyAccessToken(token: string): AuthUser & { tv: number } {
-  const decoded = jwt.verify(token, env.jwtSecret) as AccessPayload;
+  // Pin HS256: tokens are only ever signed HS256, so reject any other alg the
+  // header might claim (defense-in-depth against algorithm-confusion downgrades).
+  const decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] }) as AccessPayload;
   if ((decoded as { typ?: string }).typ === 'refresh') {
     throw new Error('Refresh token cannot be used for authentication');
   }
@@ -48,7 +50,7 @@ export function verifyAccessToken(token: string): AuthUser & { tv: number } {
 
 /** Verify a refresh token. */
 export function verifyRefreshToken(token: string): { id: string; tv: number } {
-  const decoded = jwt.verify(token, env.jwtSecret) as RefreshPayload;
+  const decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] }) as RefreshPayload;
   if (decoded.typ !== 'refresh') throw new Error('Not a refresh token');
   return { id: decoded.id, tv: typeof decoded.tv === 'number' ? decoded.tv : 0 };
 }

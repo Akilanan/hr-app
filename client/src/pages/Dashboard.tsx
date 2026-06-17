@@ -74,13 +74,22 @@ export default function Dashboard() {
           value={fmtNumber(data.headcount.active)}
           sub={`${fmtNumber(data.headcount.total)} total · ${data.headcount.onLeave} on leave`}
         />
-        <KpiCol
-          label="Avg. salary"
-          value={fmtMoney(data.compensation.avgSalary, data.compensation.currency)}
-          sub={`${fmtMoneyShort(data.compensation.totalSpend, data.compensation.currency)} total payroll${
-            data.compensation.mixedCurrencies ? ' · mixed currencies' : ''
-          }`}
-        />
+        {data.compensation ? (
+          <KpiCol
+            label="Avg. salary"
+            value={fmtMoney(data.compensation.avgSalary, data.compensation.currency)}
+            sub={`${fmtMoneyShort(data.compensation.totalSpend, data.compensation.currency)} total payroll${
+              data.compensation.mixedCurrencies ? ' · mixed currencies' : ''
+            }`}
+          />
+        ) : (
+          // MANAGER: salary is confidential — show a non-comp KPI instead.
+          <KpiCol
+            label="Departments"
+            value={fmtNumber(data.byDepartment.length)}
+            sub={`${data.headcount.onLeave} on leave · ${data.headcount.terminated} exited`}
+          />
+        )}
         <KpiCol
           label="Promotions YTD"
           value={fmtNumber(data.promotionsThisYear)}

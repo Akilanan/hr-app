@@ -4,6 +4,10 @@ import { prisma } from '../lib/prisma';
 import { ApiError } from '../lib/http';
 import type { Role } from '../types';
 
+// Endpoints a user on a temporary (must-change) password may still reach, so they
+// can actually set their password (and read their own identity / sign out).
+const PW_CHANGE_ALLOWED = new Set(['/api/auth/change-password', '/api/auth/me', '/api/auth/logout']);
+
 /**
  * Requires a valid Bearer token, then confirms the account is still active and the
  * token hasn't been revoked (its `tv` must match the user's current tokenVersion).
@@ -25,10 +29,20 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 
     const account = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { isActive: true, tokenVersion: true },
+      select: { isActive: true, tokenVersion: true, mustChangePassword: true },
     });
     if (!account || !account.isActive || account.tokenVersion !== decoded.tv) {
       throw new ApiError(401, 'Session expired, please sign in again');
+    }
+
+    // Server-side first-login gate: an account on a temporary admin-issued password
+    // must set its own before touching anything but the change-password / me / logout
+    // endpoints. (The client also gates this, but the API can't trust the client.)
+    if (account.mustChangePassword) {
+      const p = (req.originalUrl ?? '').split('?')[0].replace(/\/$/, '');
+      if (!PW_CHANGE_ALLOWED.has(p)) {
+        throw new ApiError(403, 'You must change your password before continuing.', { code: 'PASSWORD_CHANGE_REQUIRED' });
+      }
     }
 
     req.user = { id: decoded.id, email: decoded.email, role: decoded.role, employeeId: decoded.employeeId };

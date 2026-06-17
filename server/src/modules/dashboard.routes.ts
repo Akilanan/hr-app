@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { asyncHandler } from '../lib/http';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { isFullAccess } from '../lib/permissions';
 
 const router = Router();
 router.use(requireAuth, requireRole('ADMIN', 'HR', 'MANAGER'));
@@ -29,7 +30,10 @@ function lastMonths(count: number): { key: string; label: string }[] {
 /** GET /dashboard/overview — org-wide headline stats for the dashboard. */
 router.get(
   '/overview',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    // Salary aggregates (org totals/averages, per-dept averages) are confidential:
+    // only ADMIN/HR receive them. A MANAGER gets the same dashboard minus comp.
+    const fullAccess = isFullAccess(req.user!);
     const now = new Date();
     const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
     const twelveMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
@@ -98,7 +102,7 @@ router.get(
       departmentId: d.departmentId,
       department: d.departmentId ? deptName.get(d.departmentId) ?? 'Unknown' : 'Unassigned',
       headcount: d._count._all,
-      avgSalary: Math.round(d._avg.currentSalary ?? 0),
+      avgSalary: fullAccess ? Math.round(d._avg.currentSalary ?? 0) : null,
     }));
 
     const goalCounts = goalAgg.reduce<Record<string, number>>((acc, g) => {
@@ -119,12 +123,14 @@ router.get(
     res.json({
       data: {
         headcount: { total, active, onLeave, terminated },
-        compensation: {
-          currency: primaryCcy?.currency ?? 'INR',
-          totalSpend: primaryCcy?._sum.currentSalary ?? 0,
-          avgSalary: Math.round(primaryCcy?._avg.currentSalary ?? 0),
-          mixedCurrencies: byCurrency.length > 1,
-        },
+        compensation: fullAccess
+          ? {
+              currency: primaryCcy?.currency ?? 'INR',
+              totalSpend: primaryCcy?._sum.currentSalary ?? 0,
+              avgSalary: Math.round(primaryCcy?._avg.currentSalary ?? 0),
+              mixedCurrencies: byCurrency.length > 1,
+            }
+          : null,
         byDepartment,
         byEmploymentType: byType.map((t) => ({ type: t.employmentType, count: t._count._all })),
         promotionsThisYear,

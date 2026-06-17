@@ -66,12 +66,16 @@ router.get(
     if (status) where.status = status;
     if (managerId) where.managerId = managerId;
     if (search) {
+      // Postgres `contains` is case-SENSITIVE, so add mode:'insensitive' there so
+      // "smith" matches "Smith". SQLite (used in tests) is already case-insensitive
+      // AND rejects the `mode` arg, so omit it when running on a file: datasource.
+      const ci = process.env.DATABASE_URL?.startsWith('file:') ? {} : ({ mode: 'insensitive' } as const);
       where.OR = [
-        { firstName: { contains: search } },
-        { lastName: { contains: search } },
-        { email: { contains: search } },
-        { employeeCode: { contains: search } },
-        { jobTitle: { contains: search } },
+        { firstName: { contains: search, ...ci } },
+        { lastName: { contains: search, ...ci } },
+        { email: { contains: search, ...ci } },
+        { employeeCode: { contains: search, ...ci } },
+        { jobTitle: { contains: search, ...ci } },
       ];
     }
 
@@ -291,12 +295,14 @@ router.patch(
     assertPermission(canManage(req.user!, employee));
     const data = req.body as z.infer<typeof updateSchema>;
 
-    // Only HR/Admin may reassign manager/department or change employment status.
-    // (TERMINATED has payroll + audit implications — it is not a manager action.)
+    // Only HR/Admin may reassign manager/department, change employment status, or
+    // edit identity/login fields. (TERMINATED has payroll + audit implications; the
+    // email is the login key, so a manager must not be able to rewrite a report's
+    // login identity.) Managers keep soft profile fields (name, title, location…).
     if (!isFullAccess(req.user!)) {
-      delete (data as Record<string, unknown>).managerId;
-      delete (data as Record<string, unknown>).departmentId;
-      delete (data as Record<string, unknown>).status;
+      for (const f of ['managerId', 'departmentId', 'status', 'email', 'employeeCode']) {
+        delete (data as Record<string, unknown>)[f];
+      }
     }
 
     // An employee can't be their own manager (would corrupt the reporting tree).
