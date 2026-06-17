@@ -181,11 +181,24 @@ async function main() {
           periodEnd: '2024-12-31',
           overallRating: 4,
           status: 'SUBMITTED',
+          competencies: [{ name: 'Communication', rating: 4 }],
         },
       });
       assert.equal(r.status, 201);
       reviewId = r.data.data.id;
       assert.ok(reviewId);
+      // /reviews must return competencies parsed (array), not the raw JSON string.
+      assert.ok(Array.isArray(r.data.data.competencies), 'create should echo competencies as an array');
+    });
+
+    await test('overview returns review competencies as a parsed array, not a JSON string', async () => {
+      const r = await req('GET', `/employees/${report.id}/overview`, { token: admin.token });
+      assert.equal(r.status, 200);
+      const withComp = r.data.data.reviews.find(
+        (rv: { competencies: unknown }) => Array.isArray(rv.competencies) && (rv.competencies as unknown[]).length,
+      );
+      assert.ok(withComp, 'overview should expose competencies as a non-empty array (regression: was a raw string)');
+      assert.equal(withComp.competencies[0].name, 'Communication');
     });
 
     await test('employee may acknowledge their own review (200)', async () => {

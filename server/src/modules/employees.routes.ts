@@ -11,6 +11,7 @@ import { getEmployeeOr404 } from '../lib/loadEmployee';
 import { recordHistoryTx } from '../lib/history';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES } from '../lib/enums';
 import { toCsv, parseCsv } from '../lib/csv';
+import { parseJson } from '../lib/json';
 
 const router = Router();
 router.use(requireAuth);
@@ -206,7 +207,15 @@ router.post(
       try {
         const hireDate = r.hireDate ? new Date(r.hireDate) : new Date();
         if (Number.isNaN(hireDate.getTime())) throw new Error('invalid hireDate (use YYYY-MM-DD)');
-        const salary = r.currentSalary ? Math.round(Number(r.currentSalary.replace(/[^0-9.]/g, ''))) : 0;
+        // Parse salary strictly: a non-empty but non-numeric value (e.g. "abc") is a
+        // row error, not a silent 0 — surface it to the importer instead of swallowing it.
+        let salary = 0;
+        if (r.currentSalary) {
+          const cleaned = r.currentSalary.replace(/[^0-9.]/g, '');
+          const n = Number(cleaned);
+          if (!cleaned || !Number.isFinite(n)) throw new Error(`invalid currentSalary "${r.currentSalary}" (expected a number)`);
+          salary = Math.round(n);
+        }
         const status = (EMPLOYEE_STATUSES as readonly string[]).includes((r.status ?? '').toUpperCase())
           ? r.status!.toUpperCase()
           : 'ACTIVE';
@@ -415,7 +424,13 @@ router.get(
       }),
       prisma.salaryChange.findMany({ where: { employeeId: id }, orderBy: { effectiveDate: 'desc' } }),
     ]);
-    res.json({ data: { summary, financialGrowth, reviews, salaryChanges } });
+    // Deserialize the JSON-text competencies column so the overview's reviews match
+    // the shape GET /reviews returns (a parsed array, not a raw JSON string).
+    const serializedReviews = reviews.map((r) => ({
+      ...r,
+      competencies: parseJson(r.competencies, [] as unknown[]),
+    }));
+    res.json({ data: { summary, financialGrowth, reviews: serializedReviews, salaryChanges } });
   }),
 );
 

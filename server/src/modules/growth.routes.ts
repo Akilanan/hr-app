@@ -50,10 +50,9 @@ router.post(
       throw new ApiError(400, 'Total compensation must equal base + bonus + equity.');
     }
 
-    const existing = await prisma.financialGrowthMetric.findUnique({
-      where: { employeeId_periodDate: { employeeId: employee.id, periodDate: data.periodDate } },
-    });
-
+    // Idempotent "set this period's metric" — a single atomic upsert. (A prior
+    // findUnique pre-check used only to pick 200-vs-201 had a TOCTOU race under
+    // concurrent writes; the upsert is the atomic source of truth, so we always 200.)
     const metric = await prisma.financialGrowthMetric.upsert({
       where: { employeeId_periodDate: { employeeId: employee.id, periodDate: data.periodDate } },
       update: {
@@ -73,7 +72,7 @@ router.post(
         currency: data.currency ?? employee.currency,
       },
     });
-    res.status(existing ? 200 : 201).json({ data: metric });
+    res.status(200).json({ data: metric });
   }),
 );
 
