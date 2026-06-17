@@ -14,6 +14,16 @@ function get(name: string, fallback?: string): string {
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProd = nodeEnv === 'production';
 
+/** Parse a JWT-style duration ("7d", "15m", "24h", "30s") to milliseconds. */
+function durationToMs(s: string, fallbackMs: number): number {
+  const m = /^(\d+)\s*([smhd])$/.exec(s.trim());
+  if (!m) return fallbackMs;
+  const n = Number(m[1]);
+  const unit = m[2];
+  const mult = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
+  return n * mult;
+}
+
 const DEV_SECRET_FALLBACK = 'dev-only-insecure-secret-change-me';
 
 function resolveJwtSecret(): string {
@@ -42,6 +52,8 @@ export const env = {
   // fallback for the access TTL so older .env files keep working.
   jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? process.env.JWT_EXPIRES_IN ?? '15m',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
+  // Refresh-cookie lifetime in ms, kept in sync with the refresh-token JWT expiry.
+  refreshMaxAgeMs: durationToMs(process.env.JWT_REFRESH_EXPIRES_IN ?? '7d', 7 * 86_400_000),
   port: Number.parseInt(process.env.PORT ?? '4000', 10),
   // The app's public origin (single-origin in prod). On Render this auto-resolves from
   // RENDER_EXTERNAL_URL, so no manual config is needed there.

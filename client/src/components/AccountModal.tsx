@@ -29,9 +29,9 @@ export function AccountModal({ onClose }: { onClose: () => void }) {
         currentPassword: form.currentPassword,
         newPassword: form.newPassword,
       });
-      // The version bump invalidates old tokens — adopt the freshly issued pair
-      // so this session (access + refresh) stays alive.
-      if (r.data?.token) setSession({ token: r.data.token, refreshToken: r.data.refreshToken });
+      // The version bump invalidates old tokens — adopt the freshly issued access
+      // token (the new refresh token arrives as an httpOnly cookie) to stay signed in.
+      if (r.data?.token) setSession({ token: r.data.token });
       setDone(true);
     } catch (err) {
       setError(apiError(err));

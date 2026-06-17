@@ -87,18 +87,23 @@ async function main() {
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   const base = `http://127.0.0.1:${port}/api`;
 
+    // Node's fetch has no cookie jar, so we capture the refresh cookie (pms_rt) from
+    // Set-Cookie and let callers send it back via opts.cookie — mirroring a browser.
   async function req(
     method: string,
     path: string,
-    opts: { token?: string; body?: unknown } = {},
-  ): Promise<{ status: number; data: any }> {
+    opts: { token?: string; body?: unknown; cookie?: string } = {},
+  ): Promise<{ status: number; data: any; cookie: string | null }> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+    if (opts.cookie) headers.Cookie = `pms_rt=${opts.cookie}`;
     const res = await fetch(`${base}${path}`, {
       method,
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
+    const setCookie = res.headers.get('set-cookie');
+    const m = setCookie ? /pms_rt=([^;]*)/.exec(setCookie) : null;
     const text = await res.text();
     let data: any = null;
     if (text) {
@@ -108,21 +113,23 @@ async function main() {
         data = text;
       }
     }
-    return { status: res.status, data };
+    return { status: res.status, data, cookie: m ? m[1] : null };
   }
 
+  // Merge the captured refresh cookie into .data so callers get token + cookie together.
   const login = async (email: string) => {
     const r = await req('POST', '/auth/login', { body: { email, password: 'testpass123' } });
-    return r;
+    return { status: r.status, data: { ...r.data, cookie: r.cookie } };
   };
 
   try {
     /* -------------------------------- auth -------------------------------- */
-    await test('login returns an access token AND a refresh token', async () => {
+    await test('login returns an access token in the body and the refresh token as a cookie', async () => {
       const r = await login('admin@test.com');
       assert.equal(r.status, 200);
       assert.ok(typeof r.data.token === 'string' && r.data.token.length > 0);
-      assert.ok(typeof r.data.refreshToken === 'string' && r.data.refreshToken.length > 0);
+      assert.equal(r.data.refreshToken, undefined); // refresh token must NOT be in the body
+      assert.ok(typeof r.data.cookie === 'string' && r.data.cookie.length > 0); // it's the httpOnly cookie
     });
 
     await test('login with a wrong password is rejected (401)', async () => {
@@ -293,21 +300,27 @@ async function main() {
     });
 
     /* ------------------------------- refresh ----------------------------- */
-    await test('refresh token mints a working new access token', async () => {
-      const r = await req('POST', '/auth/refresh', { body: { refreshToken: admin.refreshToken } });
+    await test('the refresh cookie mints a working new access token', async () => {
+      const r = await req('POST', '/auth/refresh', { cookie: admin.cookie });
       assert.equal(r.status, 200);
       assert.ok(r.data.token);
+      assert.ok(r.cookie, 'refresh should rotate the cookie'); // a fresh cookie is set
       const check = await req('GET', '/employees', { token: r.data.token });
       assert.equal(check.status, 200);
     });
 
-    await test('a garbage refresh token is rejected (401)', async () => {
-      const r = await req('POST', '/auth/refresh', { body: { refreshToken: 'not-a-real-token' } });
+    await test('a garbage refresh cookie is rejected (401)', async () => {
+      const r = await req('POST', '/auth/refresh', { cookie: 'not-a-real-token' });
+      assert.equal(r.status, 401);
+    });
+
+    await test('refresh with no token at all is rejected (401)', async () => {
+      const r = await req('POST', '/auth/refresh', {});
       assert.equal(r.status, 401);
     });
 
     /* --------------------------- token revocation ------------------------ */
-    await test('logout revokes BOTH the access and refresh tokens', async () => {
+    await test('logout revokes BOTH the access token and the refresh cookie', async () => {
       const session = (await login('emp@test.com')).data;
       // tokens work before logout
       assert.equal((await req('GET', `/employees/${report.id}`, { token: session.token })).status, 200);
@@ -315,8 +328,8 @@ async function main() {
       assert.equal((await req('POST', '/auth/logout', { token: session.token })).status, 200);
       // old access token no longer valid
       assert.equal((await req('GET', `/employees/${report.id}`, { token: session.token })).status, 401);
-      // old refresh token no longer valid
-      assert.equal((await req('POST', '/auth/refresh', { body: { refreshToken: session.refreshToken } })).status, 401);
+      // old refresh cookie no longer valid
+      assert.equal((await req('POST', '/auth/refresh', { cookie: session.cookie })).status, 401);
     });
 
     /* ------------------------- salary change CRUD ------------------------ */
@@ -386,14 +399,14 @@ async function main() {
       assert.equal(await cur(), 2_000_000);
     });
 
-    await test('logout revokes via the refresh token even without a live access token', async () => {
+    await test('logout revokes via the refresh cookie even without a live access token', async () => {
       await prisma.user.create({ data: { email: 'logout-test@test.com', passwordHash: pw, role: 'EMPLOYEE' } });
       const sess = (await login('logout-test@test.com')).data;
-      // Log out sending ONLY the refresh token (no Authorization header) — simulates
+      // Log out sending ONLY the refresh cookie (no Authorization header) — simulates
       // an expired access token. Must still 200 and revoke server-side.
-      const out = await req('POST', '/auth/logout', { body: { refreshToken: sess.refreshToken } });
+      const out = await req('POST', '/auth/logout', { cookie: sess.cookie });
       assert.equal(out.status, 200);
-      assert.equal((await req('POST', '/auth/refresh', { body: { refreshToken: sess.refreshToken } })).status, 401);
+      assert.equal((await req('POST', '/auth/refresh', { cookie: sess.cookie })).status, 401);
       assert.equal((await req('GET', '/employees', { token: sess.token })).status, 401);
     });
 

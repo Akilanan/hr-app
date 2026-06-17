@@ -1,52 +1,72 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 
-const TOKEN_KEY = 'pms_token';
-const REFRESH_KEY = 'pms_refresh';
+// The access token lives in MEMORY only (never localStorage), so an XSS payload
+// can't read it. The refresh token lives in an httpOnly cookie the browser sends
+// automatically to /api/auth — also unreadable by JS. On a full page reload the
+// in-memory token is gone, so the app re-bootstraps a session from the cookie.
+let accessToken: string | null = null;
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (t: string | null) =>
-  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+export const getToken = () => accessToken;
+export const setToken = (t: string | null) => {
+  accessToken = t;
+};
 
-export const getRefreshToken = () => localStorage.getItem(REFRESH_KEY);
-export const setRefreshToken = (t: string | null) =>
-  t ? localStorage.setItem(REFRESH_KEY, t) : localStorage.removeItem(REFRESH_KEY);
-
-/** Persist the tokens returned by /auth/login or /auth/refresh. */
-export function setSession(s: { token: string; refreshToken?: string }) {
-  setToken(s.token);
-  if (s.refreshToken !== undefined) setRefreshToken(s.refreshToken);
+// Drop any tokens left in localStorage by the previous (localStorage-based) client.
+function purgeLegacyStorage() {
+  try {
+    localStorage.removeItem('pms_token');
+    localStorage.removeItem('pms_refresh');
+  } catch {
+    /* localStorage unavailable — nothing to purge */
+  }
 }
 
-/** Clear the whole local session (both tokens). */
+/** Persist the access token returned by /auth/login, /auth/refresh, or change-password. */
+export function setSession(s: { token: string }) {
+  setToken(s.token);
+  purgeLegacyStorage();
+}
+
+/** Clear the in-memory session. (The server clears the refresh cookie on logout.) */
 export function clearSession() {
   setToken(null);
-  setRefreshToken(null);
+  purgeLegacyStorage();
 }
 
-export const api = axios.create({ baseURL: '/api' });
+// withCredentials so the httpOnly refresh cookie is sent to /api/auth on refresh/logout.
+export const api = axios.create({ baseURL: '/api', withCredentials: true });
 
 api.interceptors.request.use((config) => {
-  const token = getToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
 
-// A single in-flight refresh shared by all concurrent 401s, so a burst of
-// requests after the access token expires triggers exactly one /auth/refresh.
+// A single in-flight refresh shared by all concurrent 401s, so a burst of requests
+// after the access token expires triggers exactly one /auth/refresh.
 let refreshing: Promise<string | null> | null = null;
 
-function refreshAccessToken(): Promise<string | null> {
+/** Mint a fresh access token from the refresh cookie. Exported for app bootstrap. */
+export function refreshAccessToken(): Promise<string | null> {
   if (!refreshing) {
     refreshing = (async () => {
-      const rt = getRefreshToken();
-      if (!rt) return null;
+      // One-time migration: if the previous client left a refresh token in
+      // localStorage, present it in the body so this call can mint a cookie.
+      let legacy: string | null = null;
+      try {
+        legacy = localStorage.getItem('pms_refresh');
+      } catch {
+        /* ignore */
+      }
       try {
         // Bare axios (not `api`) so this request skips the interceptors below.
-        const r = await axios.post('/api/auth/refresh', { refreshToken: rt });
-        setSession({ token: r.data.token, refreshToken: r.data.refreshToken });
+        const r = await axios.post('/api/auth/refresh', legacy ? { refreshToken: legacy } : {}, {
+          withCredentials: true,
+        });
+        setToken(r.data.token);
+        purgeLegacyStorage();
         return r.data.token as string;
       } catch {
-        clearSession();
+        setToken(null);
         return null;
       }
     })().finally(() => {
@@ -74,8 +94,8 @@ api.interceptors.response.use(
       (p) => url === p || url.endsWith(p),
     );
 
-    // On a 401, transparently refresh the access token once and retry the request.
-    if (status === 401 && original && !original._retry && !isAuthCall && getRefreshToken()) {
+    // On a 401, transparently refresh the access token once (via the cookie) and retry.
+    if (status === 401 && original && !original._retry && !isAuthCall) {
       original._retry = true;
       const newToken = await refreshAccessToken();
       if (newToken) {
@@ -104,11 +124,14 @@ export function apiError(e: unknown): string {
 /** Download a file from an authenticated API endpoint (e.g. CSV export). */
 export async function downloadFile(path: string, filename: string): Promise<void> {
   const doFetch = (token: string | null) =>
-    fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    fetch(`/api${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
 
   let res = await doFetch(getToken());
-  // The access token may have expired — refresh once and retry.
-  if (res.status === 401 && getRefreshToken()) {
+  // The access token may have expired — refresh once (via the cookie) and retry.
+  if (res.status === 401) {
     const newToken = await refreshAccessToken();
     if (newToken) res = await doFetch(newToken);
   }

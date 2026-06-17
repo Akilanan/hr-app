@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, getToken, getRefreshToken, setSession, clearSession } from '../api/client';
+import { api, refreshAccessToken, setSession, clearSession } from '../api/client';
 import type { AuthUser, Role } from '../api/types';
 
 interface AuthCtx {
@@ -18,30 +18,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
+    // No access token is held across reloads (it's memory-only), so bootstrap the
+    // session from the httpOnly refresh cookie: mint a fresh access token, then load
+    // the user. No valid cookie → stay logged out.
+    (async () => {
+      const token = await refreshAccessToken();
+      if (token) {
+        try {
+          const r = await api.get('/auth/me');
+          setUser(r.data.user);
+        } catch {
+          clearSession();
+        }
+      }
       setLoading(false);
-      return;
-    }
-    api
-      .get('/auth/me')
-      .then((r) => setUser(r.data.user))
-      .catch(() => clearSession())
-      .finally(() => setLoading(false));
+    })();
   }, []);
 
   const login = async (email: string, password: string) => {
     const r = await api.post('/auth/login', { email, password });
-    setSession({ token: r.data.token, refreshToken: r.data.refreshToken });
+    setSession({ token: r.data.token }); // refresh token is set as an httpOnly cookie
     setUser(r.data.user);
   };
 
   const logout = async () => {
     try {
-      // Send the refresh token so the server can revoke (bump tokenVersion) even if
-      // the access token has already expired — otherwise "sign out everywhere" silently
-      // no-ops exactly when it's most likely (an idle session whose access token lapsed).
-      await api.post('/auth/logout', { refreshToken: getRefreshToken() });
+      // The refresh cookie rides along (withCredentials) so the server revokes
+      // (bumps tokenVersion) and clears the cookie even if the access token lapsed.
+      await api.post('/auth/logout');
     } catch {
       // ignore — clear the local session regardless of the network result
     }

@@ -39,9 +39,9 @@ export default function ForcePasswordChange() {
         currentPassword: form.currentPassword,
         newPassword: form.newPassword,
       });
-      // Adopt the freshly issued tokens, then re-pull /me so the cleared
-      // mustChangePassword flag lifts this gate and the app renders normally.
-      if (r.data?.token) setSession({ token: r.data.token, refreshToken: r.data.refreshToken });
+      // Adopt the freshly issued access token (new refresh token is set as an httpOnly
+      // cookie), then re-pull /me so the cleared mustChangePassword flag lifts this gate.
+      if (r.data?.token) setSession({ token: r.data.token });
       await refresh();
     } catch (err) {
       setError(apiError(err));

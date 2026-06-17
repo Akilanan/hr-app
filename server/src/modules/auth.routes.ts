@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { ApiError, asyncHandler } from '../lib/http';
 import { comparePassword, hashPassword, DUMMY_PASSWORD_HASH } from '../lib/password';
 import { signAccessToken, signRefreshToken, verifyAccessToken, verifyRefreshToken } from '../lib/jwt';
+import { setRefreshCookie, clearRefreshCookie, readRefreshCookie } from '../lib/cookies';
 import { validateBody } from '../middleware/validate';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { rateLimit } from '../middleware/rateLimit';
@@ -58,29 +59,34 @@ router.post(
       employeeId: user.employeeId,
     };
     const token = signAccessToken(authUser, user.tokenVersion);
-    const refreshToken = signRefreshToken(user.id, user.tokenVersion);
+    // Refresh token goes ONLY into the httpOnly cookie — never the JSON body — so
+    // it's unreadable by JavaScript/XSS. The access token (short-lived) is returned
+    // for the client to hold in memory.
+    setRefreshCookie(res, signRefreshToken(user.id, user.tokenVersion));
     res.json({
       token,
-      refreshToken,
       user: { ...authUser, mustChangePassword: user.mustChangePassword, employee: user.employee },
     });
   }),
 );
 
-const refreshSchema = z.object({ refreshToken: z.string().min(1) });
+const refreshSchema = z.object({ refreshToken: z.string().optional() });
 
-// Exchange a valid refresh token for a fresh access token (sliding session).
-// The refresh token is bound to the user's current tokenVersion, so logout /
-// password change / admin reset invalidate it just like access tokens.
+// Exchange the refresh token (httpOnly cookie) for a fresh access token (sliding
+// session). The refresh token is bound to the user's current tokenVersion, so
+// logout / password change / admin reset invalidate it just like access tokens.
 router.post(
   '/refresh',
   refreshLimiter,
   validateBody(refreshSchema),
   asyncHandler(async (req, res) => {
-    const { refreshToken } = req.body as z.infer<typeof refreshSchema>;
+    // Prefer the cookie; fall back to a body token once, so sessions minted by the
+    // previous (localStorage) client transition seamlessly (this call sets the cookie).
+    const presented = readRefreshCookie(req) ?? (req.body as z.infer<typeof refreshSchema>).refreshToken;
+    if (!presented) throw new ApiError(401, 'No refresh token');
     let decoded: { id: string; tv: number };
     try {
-      decoded = verifyRefreshToken(refreshToken);
+      decoded = verifyRefreshToken(presented);
     } catch {
       throw new ApiError(401, 'Invalid or expired refresh token');
     }
@@ -95,8 +101,8 @@ router.post(
       employeeId: user.employeeId,
     };
     const token = signAccessToken(authUser, user.tokenVersion);
-    const newRefreshToken = signRefreshToken(user.id, user.tokenVersion);
-    res.json({ token, refreshToken: newRefreshToken });
+    setRefreshCookie(res, signRefreshToken(user.id, user.tokenVersion));
+    res.json({ token });
   }),
 );
 
@@ -194,8 +200,8 @@ router.post(
     // Re-issue tokens for THIS session; any other live sessions are now revoked.
     const authUser = { id: user.id, email: user.email, role: user.role as Role, employeeId: user.employeeId };
     const token = signAccessToken(authUser, updated.tokenVersion);
-    const refreshToken = signRefreshToken(user.id, updated.tokenVersion);
-    res.json({ ok: true, token, refreshToken });
+    setRefreshCookie(res, signRefreshToken(user.id, updated.tokenVersion));
+    res.json({ ok: true, token });
   }),
 );
 
@@ -247,7 +253,6 @@ router.post(
   '/logout',
   validateBody(logoutSchema),
   asyncHandler(async (req, res) => {
-    const { refreshToken } = req.body as z.infer<typeof logoutSchema>;
     let userId: string | null = null;
     const header = req.headers.authorization;
     if (header?.startsWith('Bearer ')) {
@@ -257,16 +262,21 @@ router.post(
         /* access token expired/invalid — fall back to the refresh token */
       }
     }
-    if (!userId && refreshToken) {
-      try {
-        userId = verifyRefreshToken(refreshToken).id;
-      } catch {
-        /* refresh token invalid too — nothing to revoke */
+    if (!userId) {
+      // The refresh token lives in the httpOnly cookie (body is the transition fallback).
+      const rt = readRefreshCookie(req) ?? (req.body as z.infer<typeof logoutSchema>).refreshToken;
+      if (rt) {
+        try {
+          userId = verifyRefreshToken(rt).id;
+        } catch {
+          /* refresh token invalid too — nothing to revoke */
+        }
       }
     }
     if (userId) {
       await prisma.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } });
     }
+    clearRefreshCookie(res);
     res.json({ ok: true });
   }),
 );
