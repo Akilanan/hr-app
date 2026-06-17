@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { ApiError, asyncHandler } from '../lib/http';
 import { comparePassword, hashPassword, DUMMY_PASSWORD_HASH } from '../lib/password';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../lib/jwt';
+import { signAccessToken, signRefreshToken, verifyAccessToken, verifyRefreshToken } from '../lib/jwt';
 import { validateBody } from '../middleware/validate';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { rateLimit } from '../middleware/rateLimit';
@@ -138,6 +138,14 @@ router.post(
   validateBody(registerSchema),
   asyncHandler(async (req, res) => {
     const data = req.body as z.infer<typeof registerSchema>;
+    // Validate the employee link: authorization keys off employeeId, so a dangling
+    // or duplicated link would silently mis-scope canView/canManage.
+    if (data.employeeId) {
+      const emp = await prisma.employee.findUnique({ where: { id: data.employeeId }, select: { id: true } });
+      if (!emp) throw new ApiError(400, 'employeeId does not reference an existing employee');
+      const linked = await prisma.user.findFirst({ where: { employeeId: data.employeeId }, select: { id: true } });
+      if (linked) throw new ApiError(409, 'That employee is already linked to a user account');
+    }
     const passwordHash = await hashPassword(data.password);
     const user = await prisma.user.create({
       data: {
@@ -229,12 +237,36 @@ router.post(
   }),
 );
 
-// Revoke every live token for the current user (logout-everywhere).
+// Revoke every live token for the current user (logout-everywhere). Resolves the
+// user from a valid access token OR the refresh token in the body, so sign-out
+// still revokes server-side even when the access token has already expired (which
+// is exactly when a user clicks "Sign out"). No requireAuth — always 200 so the
+// client can clear its session unconditionally.
+const logoutSchema = z.object({ refreshToken: z.string().optional() });
 router.post(
   '/logout',
-  requireAuth,
+  validateBody(logoutSchema),
   asyncHandler(async (req, res) => {
-    await prisma.user.update({ where: { id: req.user!.id }, data: { tokenVersion: { increment: 1 } } });
+    const { refreshToken } = req.body as z.infer<typeof logoutSchema>;
+    let userId: string | null = null;
+    const header = req.headers.authorization;
+    if (header?.startsWith('Bearer ')) {
+      try {
+        userId = verifyAccessToken(header.slice('Bearer '.length).trim()).id;
+      } catch {
+        /* access token expired/invalid — fall back to the refresh token */
+      }
+    }
+    if (!userId && refreshToken) {
+      try {
+        userId = verifyRefreshToken(refreshToken).id;
+      } catch {
+        /* refresh token invalid too — nothing to revoke */
+      }
+    }
+    if (userId) {
+      await prisma.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } });
+    }
     res.json({ ok: true });
   }),
 );

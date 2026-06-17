@@ -1,8 +1,11 @@
 /** Minimal, dependency-free CSV utilities with CSV-injection protection. */
 
 // Prefix cells that could be interpreted as a formula by spreadsheet apps.
+// Spreadsheets trim leading whitespace before evaluating, so test the trimmed
+// value (a leading space + "=cmd" would otherwise slip past a first-char check)
+// while keeping the original content intact behind the guarding apostrophe.
 function neutralize(value: string): string {
-  if (/^[=+\-@\t\r]/.test(value)) return `'${value}`;
+  if (/^[=+\-@\t\r]/.test(value.replace(/^\s+/, ''))) return `'${value}`;
   return value;
 }
 

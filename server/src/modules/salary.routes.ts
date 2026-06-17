@@ -55,6 +55,9 @@ router.post(
         ? 0
         : Math.round(((data.newSalary - previousSalary) / previousSalary) * 10000) / 100;
 
+    // A bonus never moves base salary; otherwise honor the caller's applyToEmployee.
+    const applied = !isBonus && data.applyToEmployee;
+
     const change = await prisma.$transaction(async (tx) => {
       const created = await tx.salaryChange.create({
         data: {
@@ -67,15 +70,26 @@ router.post(
           effectiveDate: data.effectiveDate,
           reason: data.reason ?? null,
           approvedBy: data.approvedBy ?? req.user!.email,
+          appliedToEmployee: applied,
         },
       });
 
-      // BONUS is one-off and does not change base salary.
-      if (data.applyToEmployee && data.changeType !== 'BONUS') {
-        await tx.employee.update({
-          where: { id: employee.id },
-          data: { currentSalary: data.newSalary },
+      // Only move currentSalary if this is the NEWEST applied base change — a
+      // back-dated correction must not overwrite a more recent salary.
+      if (applied) {
+        const newer = await tx.salaryChange.findFirst({
+          where: {
+            employeeId: employee.id,
+            changeType: { not: 'BONUS' },
+            appliedToEmployee: true,
+            id: { not: created.id },
+            effectiveDate: { gt: data.effectiveDate },
+          },
+          select: { id: true },
         });
+        if (!newer) {
+          await tx.employee.update({ where: { id: employee.id }, data: { currentSalary: data.newSalary } });
+        }
       }
 
       await recordHistoryTx(tx, {
@@ -116,11 +130,13 @@ router.delete(
       assertPermission(canManage(req.user!, employee));
 
       await tx.salaryChange.delete({ where: { id: change.id } });
-      // Keep the denormalized Employee.currentSalary in sync with the surviving
-      // history. Bonuses never moved base salary, so they need no recompute.
-      if (change.changeType !== 'BONUS') {
+      // Recompute the denormalized Employee.currentSalary only when the deleted row
+      // actually drove it (a non-bonus change that was applied). currentSalary then
+      // becomes the newest *applied* base change that survives, or this row's
+      // previousSalary baseline when none remain.
+      if (change.changeType !== 'BONUS' && change.appliedToEmployee) {
         const latest = await tx.salaryChange.findFirst({
-          where: { employeeId: employee.id, changeType: { not: 'BONUS' } },
+          where: { employeeId: employee.id, changeType: { not: 'BONUS' }, appliedToEmployee: true },
           orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
         });
         await tx.employee.update({

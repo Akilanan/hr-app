@@ -12,8 +12,12 @@ interface Bucket {
  */
 export function rateLimit(opts: { windowMs: number; max: number; message?: string }) {
   const hits = new Map<string, Bucket>();
+  // Disabled under test so suites (which hammer the auth endpoints from one IP)
+  // aren't throttled. Real limits stay active in dev and production.
+  const disabled = process.env.NODE_ENV === 'test';
 
   return (req: Request, res: Response, next: NextFunction) => {
+    if (disabled) return next();
     const now = Date.now();
     const key = req.ip || req.socket.remoteAddress || 'unknown';
 

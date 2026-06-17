@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, getToken, setSession, clearSession } from '../api/client';
+import { api, getToken, getRefreshToken, setSession, clearSession } from '../api/client';
 import type { AuthUser, Role } from '../api/types';
 
 interface AuthCtx {
@@ -38,7 +38,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     try {
-      await api.post('/auth/logout'); // revoke the tokens server-side
+      // Send the refresh token so the server can revoke (bump tokenVersion) even if
+      // the access token has already expired — otherwise "sign out everywhere" silently
+      // no-ops exactly when it's most likely (an idle session whose access token lapsed).
+      await api.post('/auth/logout', { refreshToken: getRefreshToken() });
     } catch {
       // ignore — clear the local session regardless of the network result
     }

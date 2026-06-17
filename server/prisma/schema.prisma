@@ -131,6 +131,10 @@ model SalaryChange {
   effectiveDate  DateTime
   reason         String?
   approvedBy     String?
+  // Whether this change moved Employee.currentSalary. Lets the denormalized salary
+  // be recomputed faithfully on delete (a never-applied row must not become current),
+  // and a back-dated change must not clobber a newer one. Default true = legacy rows.
+  appliedToEmployee Boolean @default(true)
   createdAt      DateTime @default(now())
 
   @@index([employeeId])

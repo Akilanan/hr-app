@@ -364,6 +364,52 @@ async function main() {
       assert.equal(r.status, 404);
     });
 
+    await test('salary recompute: back-dated + non-applied changes never corrupt currentSalary', async () => {
+      const cur = async () => (await req('GET', `/employees/${other.id}`, { token: admin.token })).data.data.currentSalary;
+      // newest applied base change sets it
+      await req('POST', `/employees/${other.id}/salary-changes`, {
+        token: admin.token,
+        body: { newSalary: 2_000_000, changeType: 'RAISE', effectiveDate: '2025-06-01' },
+      });
+      assert.equal(await cur(), 2_000_000);
+      // a BACK-DATED change must NOT overwrite the newer current salary
+      await req('POST', `/employees/${other.id}/salary-changes`, {
+        token: admin.token,
+        body: { newSalary: 800_000, changeType: 'ADJUSTMENT', effectiveDate: '2024-01-01' },
+      });
+      assert.equal(await cur(), 2_000_000);
+      // an explicitly non-applied change must NOT move current salary either
+      await req('POST', `/employees/${other.id}/salary-changes`, {
+        token: admin.token,
+        body: { newSalary: 5_000_000, changeType: 'RAISE', effectiveDate: '2027-01-01', applyToEmployee: false },
+      });
+      assert.equal(await cur(), 2_000_000);
+    });
+
+    await test('logout revokes via the refresh token even without a live access token', async () => {
+      await prisma.user.create({ data: { email: 'logout-test@test.com', passwordHash: pw, role: 'EMPLOYEE' } });
+      const sess = (await login('logout-test@test.com')).data;
+      // Log out sending ONLY the refresh token (no Authorization header) — simulates
+      // an expired access token. Must still 200 and revoke server-side.
+      const out = await req('POST', '/auth/logout', { body: { refreshToken: sess.refreshToken } });
+      assert.equal(out.status, 200);
+      assert.equal((await req('POST', '/auth/refresh', { body: { refreshToken: sess.refreshToken } })).status, 401);
+      assert.equal((await req('GET', '/employees', { token: sess.token })).status, 401);
+    });
+
+    await test('register validates the employee link (400 missing / 409 already linked)', async () => {
+      const missing = await req('POST', '/auth/register', {
+        token: admin.token,
+        body: { email: 'x1@test.com', password: 'password123', role: 'EMPLOYEE', employeeId: 'does-not-exist' },
+      });
+      assert.equal(missing.status, 400);
+      const dup = await req('POST', '/auth/register', {
+        token: admin.token,
+        body: { email: 'x2@test.com', password: 'password123', role: 'EMPLOYEE', employeeId: report.id },
+      });
+      assert.equal(dup.status, 409); // report is already linked to emp@test.com
+    });
+
     /* ---------------------------- departments ---------------------------- */
     let emptyDeptId = '';
     await test('admin can create a department (201); employee cannot (403)', async () => {
