@@ -10,8 +10,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     env:
-      # prisma generate reads the datasource url; a dummy SQLite url is enough
-      # since CI only type-checks, lints, runs unit tests and builds (no DB I/O).
+      # prisma generate reads the datasource url; a dummy SQLite url is enough for
+      # the type-check/lint/build steps (no DB I/O). The test step uses its own.
       DATABASE_URL: file:./ci.db
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +47,19 @@ jobs:
       - name: Typecheck (client)
         run: npm --prefix client run typecheck
 
-      - name: Test (server)
-        run: npm --prefix server test
-
+      # Build with the committed (postgresql) provider so the prod-shaped client is
+      # type-checked (e.g. the Postgres-only `mode: 'insensitive'` query option).
       - name: Build
         run: npm run build
+
+      # The integration tests spin up a throwaway SQLite DB (file:./test-integration.db),
+      # so swap the datasource to sqlite and regenerate JUST for the test step. The
+      # committed schema stays postgresql; this CI checkout is ephemeral.
+      - name: Prepare SQLite for tests
+        working-directory: server
+        run: |
+          sed -i 's/provider = "postgresql"/provider = "sqlite"/' prisma/schema.prisma
+          npx prisma generate
+
+      - name: Test (server)
+        run: npm --prefix server test
