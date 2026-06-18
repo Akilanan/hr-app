@@ -11,3 +11,5 @@ export const LEARNING_STATUSES = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'ON
 export const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
 export const METRIC_TYPES = ['PRODUCTIVITY', 'QUALITY', 'GOAL_COMPLETION', 'ATTENDANCE', 'OKR', 'ENGAGEMENT'] as const;
 export const CAREER_MILESTONE_TYPES = ['PROMOTION', 'ROLE_CHANGE', 'CERTIFICATION', 'PROJECT', 'AWARD', 'SKILL', 'TRAINING'] as const;
+// Timeline event types written by the various recordHistory* calls (see lib/events on the client too).
+export const HISTORY_EVENT_TYPES = ['HIRED', 'PROMOTION', 'SALARY_CHANGE', 'REVIEW', 'GOAL_CREATED', 'GOAL_COMPLETED', 'MILESTONE', 'STATUS_CHANGE', 'NOTE'] as const;

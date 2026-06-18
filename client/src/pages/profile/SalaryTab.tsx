@@ -156,7 +156,7 @@ function AddSalaryModal({
   onSaved: () => void;
 }) {
   const [form, setForm] = useState({
-    newSalary: String(employee.currentSalary || ''),
+    newSalary: String(employee.currentSalary ?? ''),
     changeType: 'RAISE',
     effectiveDate: new Date().toISOString().slice(0, 10),
     reason: '',

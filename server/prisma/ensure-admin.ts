@@ -6,7 +6,7 @@
  *     generated one printed to the build log) and forces a password change at first login.
  *   - Else → skips gracefully (never fails the build) with instructions.
  */
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 
@@ -39,16 +39,25 @@ async function main() {
       }
       // Normalize the login email to ADMIN_EMAIL too, if set and not already taken.
       const emailFree = !!email && email !== target.email && !(await prisma.user.findUnique({ where: { email } }));
-      const updated = await prisma.user.update({
-        where: { id: target.id },
-        data: {
-          ...(emailFree ? { email } : {}),
-          passwordHash: bcrypt.hashSync(provided, 10),
-          isActive: true,
-          mustChangePassword: false, // sign in directly with the new password
-          tokenVersion: { increment: 1 },
-        },
-      });
+      const data = {
+        passwordHash: bcrypt.hashSync(provided, 10),
+        isActive: true,
+        mustChangePassword: false, // sign in directly with the new password
+        tokenVersion: { increment: 1 },
+      };
+      let updated;
+      try {
+        updated = await prisma.user.update({ where: { id: target.id }, data: { ...(emailFree ? { email } : {}), ...data } });
+      } catch (e) {
+        // The email was taken between the find-unique check and this update (TOCTOU).
+        // Reset the password anyway (the point of ADMIN_RESET) without the email change.
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+          updated = await prisma.user.update({ where: { id: target.id }, data });
+          console.warn('[ensure-admin] ADMIN_RESET: requested email is already taken — kept the existing email.');
+        } else {
+          throw e;
+        }
+      }
       console.log(`[ensure-admin] ADMIN_RESET: password reset — sign in as ${updated.email}.`);
     } else {
       console.log(`[ensure-admin] ${adminCount} admin(s) already exist — nothing to do.`);

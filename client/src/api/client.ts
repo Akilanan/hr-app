@@ -162,11 +162,15 @@ export async function downloadFile(path: string, filename: string): Promise<void
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    // Always revoke, even if appendChild/click/remove throws — otherwise the blob leaks.
+    URL.revokeObjectURL(url);
+  }
 }

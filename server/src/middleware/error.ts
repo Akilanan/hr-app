@@ -8,7 +8,6 @@ export function notFound(_req: Request, res: Response) {
   res.status(404).json({ error: 'Route not found' });
 }
 
- 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof ApiError) {
     return res.status(err.status).json({ error: err.message, details: err.details });

@@ -454,6 +454,10 @@ async function main() {
         (await req('GET', `/employees/${report.id}/learning-goals?status=BOGUS`, { token: admin.token })).status,
         400,
       );
+      assert.equal(
+        (await req('GET', `/employees/${report.id}/history?eventType=BOGUS`, { token: admin.token })).status,
+        400,
+      );
     });
 
     await test('unknown employee id is a 404, not a 500', async () => {

@@ -255,6 +255,9 @@ function AddReviewModal({ employeeId, onClose, onSaved }: { employeeId: string; 
         <Field label="Areas for improvement">
           <textarea className="textarea" value={form.areasForImprovement} onChange={(e) => setForm((f) => ({ ...f, areasForImprovement: e.target.value }))} />
         </Field>
+        <Field label="Goals for next period">
+          <textarea className="textarea" value={form.goalsForNextPeriod} onChange={(e) => setForm((f) => ({ ...f, goalsForNextPeriod: e.target.value }))} />
+        </Field>
       </form>
     </Modal>
   );

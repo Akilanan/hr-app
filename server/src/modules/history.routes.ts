@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { asyncHandler, getPagination, paginated } from '../lib/http';
+import { ApiError, asyncHandler, getPagination, paginated } from '../lib/http';
 import { parseJson } from '../lib/json';
 import { validateBody } from '../middleware/validate';
 import { requireAuth } from '../middleware/auth';
 import { canView, canManage, assertPermission } from '../lib/permissions';
 import { getEmployeeOr404 } from '../lib/loadEmployee';
 import { recordHistory } from '../lib/history';
+import { HISTORY_EVENT_TYPES } from '../lib/enums';
 
 const router = Router();
 router.use(requireAuth);
@@ -20,6 +21,11 @@ router.get(
     assertPermission(canView(req.user!, employee));
     const page = getPagination(req.query as Record<string, unknown>, 25);
     const eventType = typeof req.query.eventType === 'string' ? req.query.eventType : undefined;
+    // Validate the filter against known event types (consistent with metrics/learning
+    // routes) so a bogus value is a clear 400 rather than a silently-empty result set.
+    if (eventType && !(HISTORY_EVENT_TYPES as readonly string[]).includes(eventType)) {
+      throw new ApiError(400, `Invalid eventType. Expected one of: ${HISTORY_EVENT_TYPES.join(', ')}`);
+    }
 
     const where = { employeeId: employee.id, ...(eventType ? { eventType } : {}) };
     const [events, total] = await Promise.all([

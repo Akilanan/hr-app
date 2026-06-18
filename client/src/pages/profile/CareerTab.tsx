@@ -173,6 +173,9 @@ function AddMilestoneModal({ employeeId, onClose, onSaved }: { employeeId: strin
         <Field label="Description">
           <textarea className="textarea" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
         </Field>
+        <Field label="Level at time">
+          <input className="input" value={form.levelAtTime} onChange={(e) => setForm((f) => ({ ...f, levelAtTime: e.target.value }))} placeholder="e.g. IC4" />
+        </Field>
       </form>
     </Modal>
   );
