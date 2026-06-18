@@ -13,7 +13,7 @@ import { REVIEW_STATUSES } from '../lib/enums';
 const router = Router();
 router.use(requireAuth);
 
-const competencySchema = z.object({ name: z.string(), rating: z.number().min(0).max(5) });
+const competencySchema = z.object({ name: z.string().min(1).max(120), rating: z.number().min(0).max(5) });
 
 function serializeReview(review: {
   competencies: string | null;
@@ -37,15 +37,15 @@ router.get(
 );
 
 const createSchema = z.object({
-  reviewerId: z.string().optional().nullable(),
+  reviewerId: z.string().max(40).optional().nullable(),
   periodStart: z.coerce.date(),
   periodEnd: z.coerce.date(),
   reviewDate: z.coerce.date().optional(),
   overallRating: z.number().min(1).max(5),
-  competencies: z.array(competencySchema).optional(),
-  strengths: z.string().optional().nullable(),
-  areasForImprovement: z.string().optional().nullable(),
-  goalsForNextPeriod: z.string().optional().nullable(),
+  competencies: z.array(competencySchema).max(50).optional(),
+  strengths: z.string().max(5000).optional().nullable(),
+  areasForImprovement: z.string().max(5000).optional().nullable(),
+  goalsForNextPeriod: z.string().max(5000).optional().nullable(),
   status: z.enum(REVIEW_STATUSES).optional(),
 }).refine((d) => d.periodEnd >= d.periodStart, {
   message: 'Review period end must be on or after the start',

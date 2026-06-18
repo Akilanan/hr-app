@@ -79,7 +79,13 @@ router.get(
       prisma.department.findMany({ select: { id: true, name: true } }),
       prisma.promotion.count({ where: { effectiveDate: { gte: yearStart } } }),
       prisma.salaryChange.count({ where: { effectiveDate: { gte: yearStart } } }),
-      prisma.performanceReview.aggregate({ _avg: { overallRating: true }, _count: { _all: true } }),
+      // Org avg rating reflects FINALIZED reviews of ACTIVE staff only — DRAFTs aren't
+      // submitted yet, and terminated employees aren't "current" performance.
+      prisma.performanceReview.aggregate({
+        where: { status: { in: ['SUBMITTED', 'ACKNOWLEDGED'] }, employee: { status: 'ACTIVE' } },
+        _avg: { overallRating: true },
+        _count: { _all: true },
+      }),
       prisma.performanceReview.count({ where: { status: 'SUBMITTED' } }),
       prisma.learningGoal.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.employee.findMany({
@@ -175,33 +181,54 @@ router.get(
 /** GET /dashboard/performance — performance-monitoring aggregates & trends. */
 router.get(
   '/performance',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const fullAccess = isFullAccess(req.user!);
     const now = new Date();
     const trendSince = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
     const ratingsSince = new Date(Date.UTC(now.getUTCFullYear() - 2, now.getUTCMonth(), 1));
 
-    const [metricAvgRaw, metrics, ratings, topAggRaw, goalAgg] = await Promise.all([
+    // Only FINALIZED reviews of ACTIVE staff count toward performance stats.
+    const finalizedActive = { status: { in: ['SUBMITTED', 'ACKNOWLEDGED'] }, employee: { status: 'ACTIVE' } };
+    // "Top performers" names individuals + their ratings. A MANAGER may only rank
+    // their OWN active reports (individual ratings of non-reports are confidential,
+    // like comp); ADMIN/HR rank the whole active org. The aggregate distribution /
+    // metric averages below stay org-wide — they expose counts, not identities.
+    const topPerformerWhere = fullAccess
+      ? finalizedActive
+      : {
+          status: { in: ['SUBMITTED', 'ACKNOWLEDGED'] },
+          // ' ' can never be a real cuid, so a manager with no linked employee
+          // record safely ranks nobody rather than matching managerId: null rows.
+          employee: { status: 'ACTIVE', managerId: req.user!.employeeId ?? ' ' },
+        };
+
+    const [metricAvgRaw, metricUnits, metrics, ratings, topAggRaw, goalAgg] = await Promise.all([
       prisma.performanceMetric.groupBy({
         by: ['metricType'],
         _avg: { value: true },
         _count: { _all: true },
       }),
+      // One representative unit per metricType so the client can label/scale correctly
+      // instead of hard-coding '%' for every metric.
+      prisma.performanceMetric.findMany({ distinct: ['metricType'], select: { metricType: true, unit: true } }),
       prisma.performanceMetric.findMany({
         where: { periodDate: { gte: trendSince } },
         select: { periodDate: true, metricType: true, value: true },
       }),
       prisma.performanceReview.findMany({
-        where: { reviewDate: { gte: ratingsSince } },
+        where: { reviewDate: { gte: ratingsSince }, ...finalizedActive },
         select: { overallRating: true },
       }),
       // NOTE: order/slice in JS below — groupBy orderBy on aggregates isn't supported on SQLite.
       prisma.performanceReview.groupBy({
         by: ['employeeId'],
+        where: topPerformerWhere,
         _avg: { overallRating: true },
         _count: { _all: true },
       }),
       prisma.learningGoal.groupBy({ by: ['status'], _count: { _all: true } }),
     ]);
+    const unitByType = new Map(metricUnits.map((m) => [m.metricType, m.unit]));
 
     // Performance metric trend by month & type
     const buckets = new Map<string, Map<string, { sum: number; n: number }>>();
@@ -277,6 +304,7 @@ router.get(
           metricType: m.metricType,
           avg: Math.round((m._avg.value ?? 0) * 10) / 10,
           samples: m._count._all,
+          unit: unitByType.get(m.metricType) ?? null,
         })),
         metricTrend: trend,
         metricTypes: Array.from(typesSeen),

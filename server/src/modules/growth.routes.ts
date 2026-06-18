@@ -35,7 +35,7 @@ const financialSchema = z.object({
   bonus: z.number().int().nonnegative().max(COMP_CAP).optional().default(0),
   equity: z.number().int().nonnegative().max(COMP_CAP).optional().default(0),
   totalCompensation: z.number().int().nonnegative().max(COMP_CAP).optional(),
-  currency: z.string().optional(),
+  currency: z.string().max(8).optional(),
 });
 
 router.post(
@@ -50,6 +50,13 @@ router.post(
     const total = data.baseSalary + data.bonus + data.equity;
     if (data.totalCompensation != null && data.totalCompensation !== total) {
       throw new ApiError(400, 'Total compensation must equal base + bonus + equity.');
+    }
+    // The 1B cap is per-component, but the SUM is the figure persisted into the
+    // `totalCompensation Int` column (Postgres int4, max ~2.147B) and the comp
+    // invariant. Three capped components sum to 3B — both overflows the column
+    // (→ 500) and breaks the 1B comp bound. Cap the derived total too.
+    if (total > COMP_CAP) {
+      throw new ApiError(400, 'Total compensation (base + bonus + equity) must not exceed 1,000,000,000.');
     }
 
     // Idempotent "set this period's metric" — a single atomic upsert. (A prior
@@ -119,9 +126,9 @@ router.get(
 const milestoneSchema = z.object({
   date: z.coerce.date(),
   type: z.enum(CAREER_MILESTONE_TYPES),
-  title: z.string().min(1),
-  description: z.string().optional().nullable(),
-  levelAtTime: z.string().optional().nullable(),
+  title: z.string().min(1).max(200),
+  description: z.string().max(2000).optional().nullable(),
+  levelAtTime: z.string().max(40).optional().nullable(),
 });
 
 router.post(

@@ -22,6 +22,11 @@ import { titleCase } from '../lib/format';
 
 const BAND_COLORS = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
 
+// Metrics can be '%' , 'points' or 'count' (schema). Treat a missing unit as a
+// percentage for back-compat, but never hard-label a 'points'/'count' metric as %.
+const isPercentUnit = (u: string | null) => u == null || u === '%';
+const fmtMetric = (avg: number, unit: string | null) => (isPercentUnit(unit) ? `${avg}%` : `${avg} ${unit}`);
+
 export default function Monitoring() {
   const { data, loading, error } = useFetch(
     () => api.get('/dashboard/performance').then((r) => r.data.data as DashboardPerformance),
@@ -41,7 +46,7 @@ export default function Monitoring() {
           <StatCard
             key={m.metricType}
             label={titleCase(m.metricType)}
-            value={`${m.avg}%`}
+            value={fmtMetric(m.avg, m.unit)}
             sub={`${m.samples} samples`}
             icon={<Icon name="bar-chart" size={20} />}
             tone="blue"
@@ -67,7 +72,7 @@ export default function Monitoring() {
               <LineChart data={data.metricTrend} margin={{ left: -16, right: 8, top: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                 <XAxis dataKey="period" tick={{ fontSize: 11 }} stroke="var(--chart-text)" />
-                <YAxis domain={[40, 100]} tick={{ fontSize: 11 }} stroke="var(--chart-text)" />
+                <YAxis domain={[0, 'auto']} tick={{ fontSize: 11 }} stroke="var(--chart-text)" />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 {data.metricTypes.map((t, i) => (
@@ -146,12 +151,16 @@ export default function Monitoring() {
                 <div className="row between" style={{ marginBottom: 5 }}>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{titleCase(m.metricType)}</span>
                   <span className="tabular muted" style={{ fontSize: 13 }}>
-                    {m.avg}%
+                    {fmtMetric(m.avg, m.unit)}
                   </span>
                 </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${m.avg}%` }} />
-                </div>
+                {/* A 0-100% bar only makes sense for percentage metrics; clamp so an
+                    out-of-range value can't overflow its track. */}
+                {isPercentUnit(m.unit) && (
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${Math.min(100, Math.max(0, m.avg))}%` }} />
+                  </div>
+                )}
               </div>
             ))}
           </div>

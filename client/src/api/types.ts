@@ -214,7 +214,7 @@ export interface DashboardOverview {
 }
 
 export interface DashboardPerformance {
-  metricAverages: { metricType: string; avg: number; samples: number }[];
+  metricAverages: { metricType: string; avg: number; samples: number; unit: string | null }[];
   metricTrend: Record<string, number | string>[];
   metricTypes: string[];
   ratingDistribution: { band: string; count: number }[];

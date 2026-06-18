@@ -32,9 +32,9 @@ const createSchema = z.object({
   previousSalary: z.number().int().nonnegative().max(1_000_000_000).optional(),
   changeType: z.enum(SALARY_CHANGE_TYPES),
   effectiveDate: z.coerce.date(),
-  reason: z.string().optional().nullable(),
-  approvedBy: z.string().optional().nullable(),
-  currency: z.string().optional(),
+  reason: z.string().max(2000).optional().nullable(),
+  approvedBy: z.string().max(255).optional().nullable(),
+  currency: z.string().max(8).optional(),
   applyToEmployee: z.boolean().optional().default(true),
 });
 

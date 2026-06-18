@@ -31,9 +31,10 @@ router.get(
 const createSchema = z.object({
   periodDate: z.coerce.date(),
   metricType: z.enum(METRIC_TYPES),
-  value: z.number(),
-  target: z.number().optional().nullable(),
-  unit: z.string().optional().nullable(),
+  // .finite() rejects NaN/Infinity, which would otherwise poison the dashboard averages.
+  value: z.number().finite(),
+  target: z.number().finite().optional().nullable(),
+  unit: z.string().max(16).optional().nullable(),
 });
 
 router.post(

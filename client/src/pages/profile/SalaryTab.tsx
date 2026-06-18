@@ -39,7 +39,11 @@ export default function SalaryTab({ employee, manage, onChanged }: TabProps) {
     }
   };
 
+  // The line tracks BASE salary over time. Bonuses are one-offs recorded as
+  // previous = new = amount, so plotting them would inject false dips/spikes —
+  // exclude them from the chart (they remain in the table below).
   const chart = [...(data ?? [])]
+    .filter((c) => c.changeType !== 'BONUS')
     .sort((a, b) => +new Date(a.effectiveDate) - +new Date(b.effectiveDate))
     .map((c) => ({ date: fmtDate(c.effectiveDate, 'MMM yy'), salary: c.newSalary }));
 

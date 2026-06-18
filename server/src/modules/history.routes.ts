@@ -44,8 +44,8 @@ router.get(
 );
 
 const noteSchema = z.object({
-  title: z.string().min(1),
-  description: z.string().optional().nullable(),
+  title: z.string().min(1).max(200),
+  description: z.string().max(5000).optional().nullable(),
   occurredAt: z.coerce.date().optional(),
 });
 

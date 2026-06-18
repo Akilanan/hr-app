@@ -192,6 +192,12 @@ router.post(
     if (!user) throw new ApiError(404, 'User not found');
     const ok = await comparePassword(currentPassword, user.passwordHash);
     if (!ok) throw new ApiError(400, 'Current password is incorrect');
+    // Forced first-login rotation (mustChangePassword) must yield an ACTUAL new
+    // password — otherwise a user could "change" the admin-issued temp password to
+    // itself and clear the gate while keeping the known temporary credential.
+    if (newPassword === currentPassword) {
+      throw new ApiError(400, 'New password must be different from your current password.');
+    }
     const updated = await prisma.user.update({
       where: { id: user.id },
       // Clearing mustChangePassword lifts the first-login gate once they've set their own.

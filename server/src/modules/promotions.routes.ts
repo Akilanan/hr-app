@@ -25,13 +25,13 @@ router.get(
 );
 
 const createSchema = z.object({
-  toTitle: z.string().min(1),
-  fromTitle: z.string().optional().nullable(),
-  fromLevel: z.string().optional().nullable(),
-  toLevel: z.string().optional().nullable(),
+  toTitle: z.string().min(1).max(120),
+  fromTitle: z.string().max(120).optional().nullable(),
+  fromLevel: z.string().max(40).optional().nullable(),
+  toLevel: z.string().max(40).optional().nullable(),
   effectiveDate: z.coerce.date(),
-  reason: z.string().optional().nullable(),
-  approvedBy: z.string().optional().nullable(),
+  reason: z.string().max(2000).optional().nullable(),
+  approvedBy: z.string().max(255).optional().nullable(),
   applyToEmployee: z.boolean().optional().default(true),
 });
 
@@ -61,10 +61,19 @@ router.post(
       });
 
       if (data.applyToEmployee) {
-        await tx.employee.update({
-          where: { id: employee.id },
-          data: { jobTitle: data.toTitle, level: data.toLevel ?? employee.level },
+        // Only move the employee's live title/level if this is the NEWEST promotion —
+        // a back-dated correction must not overwrite a more recent promotion (mirrors
+        // the salary-change route's newest-applied guard).
+        const newer = await tx.promotion.findFirst({
+          where: { employeeId: employee.id, id: { not: created.id }, effectiveDate: { gt: data.effectiveDate } },
+          select: { id: true },
         });
+        if (!newer) {
+          await tx.employee.update({
+            where: { id: employee.id },
+            data: { jobTitle: data.toTitle, level: data.toLevel ?? employee.level },
+          });
+        }
       }
 
       await tx.careerGrowthMilestone.create({

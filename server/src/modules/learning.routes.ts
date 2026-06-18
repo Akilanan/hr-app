@@ -30,8 +30,8 @@ router.get(
 );
 
 const createSchema = z.object({
-  title: z.string().min(1),
-  description: z.string().optional().nullable(),
+  title: z.string().min(1).max(200),
+  description: z.string().max(2000).optional().nullable(),
   category: z.enum(LEARNING_CATEGORIES).optional(),
   status: z.enum(LEARNING_STATUSES).optional(),
   priority: z.enum(PRIORITIES).optional(),
@@ -75,8 +75,8 @@ router.post(
 );
 
 const updateSchema = z.object({
-  title: z.string().min(1).optional(),
-  description: z.string().optional().nullable(),
+  title: z.string().min(1).max(200).optional(),
+  description: z.string().max(2000).optional().nullable(),
   category: z.enum(LEARNING_CATEGORIES).optional(),
   status: z.enum(LEARNING_STATUSES).optional(),
   priority: z.enum(PRIORITIES).optional(),

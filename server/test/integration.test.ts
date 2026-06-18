@@ -552,6 +552,73 @@ async function main() {
       );
     });
 
+    /* ------------------- pass-3 adversarial audit regressions ------------ */
+    await test('financial-growth caps the DERIVED total (base+bonus+equity) at 1B', async () => {
+      const r = await req('POST', `/employees/${report.id}/financial-growth`, {
+        token: admin.token,
+        // Each component is exactly the 1B cap, but the 3B sum must be rejected
+        // (int4 overflow + the comp invariant) — the gap the prior audit missed.
+        body: { periodDate: '2025-09-01', baseSalary: 1_000_000_000, bonus: 1_000_000_000, equity: 1_000_000_000 },
+      });
+      assert.equal(r.status, 400);
+    });
+
+    await test('change-password rejects reusing the current password (no forced-rotation bypass)', async () => {
+      await prisma.user.create({ data: { email: 'samepw@test.com', passwordHash: pw, role: 'EMPLOYEE', mustChangePassword: true } });
+      const sess = (await login('samepw@test.com')).data;
+      const r = await req('POST', '/auth/change-password', {
+        token: sess.token,
+        body: { currentPassword: 'testpass123', newPassword: 'testpass123' },
+      });
+      assert.equal(r.status, 400); // can't clear the mustChange gate by "changing" to the same temp password
+    });
+
+    await test('a back-dated promotion does NOT clobber the current title/level (newest-change guard)', async () => {
+      // report is 'Senior Staff' / L5 from the revert test above.
+      const before = await req('GET', `/employees/${report.id}`, { token: admin.token });
+      assert.equal(before.data.data.jobTitle, 'Senior Staff');
+      assert.equal(before.data.data.level, 'L5');
+      const r = await req('POST', `/employees/${report.id}/promotions`, {
+        token: admin.token,
+        body: { toTitle: 'Junior Engineer', toLevel: 'L1', effectiveDate: '2020-01-01' }, // back-dated
+      });
+      assert.equal(r.status, 201); // the promotion is still recorded…
+      const after = await req('GET', `/employees/${report.id}`, { token: admin.token });
+      assert.equal(after.data.data.jobTitle, 'Senior Staff'); // …but the live title/level are untouched
+      assert.equal(after.data.data.level, 'L5');
+    });
+
+    await test('top performers: DRAFT excluded; MANAGER sees only reports, ADMIN sees org-wide', async () => {
+      // Give a NON-report (other) a finalized review to prove manager scoping.
+      const rev = await req('POST', `/employees/${other.id}/reviews`, {
+        token: admin.token,
+        body: { periodStart: '2025-01-01', periodEnd: '2025-12-31', overallRating: 5, status: 'SUBMITTED', competencies: [] },
+      });
+      assert.equal(rev.status, 201);
+
+      const adminPerf = (await req('GET', '/dashboard/performance', { token: admin.token })).data.data;
+      const reportRow = adminPerf.topPerformers.find((p: { id: string }) => p.id === report.id);
+      assert.ok(reportRow, 'ADMIN sees the report in top performers');
+      assert.equal(reportRow.avgRating, 4, 'DRAFT rating (3) excluded — only the finalized 4 counts');
+      assert.ok(adminPerf.topPerformers.some((p: { id: string }) => p.id === other.id), 'ADMIN sees the non-report');
+
+      const mgrPerf = (await req('GET', '/dashboard/performance', { token: mgr.token })).data.data;
+      assert.ok(mgrPerf.topPerformers.some((p: { id: string }) => p.id === report.id), 'MANAGER sees their own report');
+      assert.ok(
+        !mgrPerf.topPerformers.some((p: { id: string }) => p.id === other.id),
+        'MANAGER must NOT see a non-report individual rating (RBAC)',
+      );
+    });
+
+    await test('malformed JSON body is a 400, not a 500', async () => {
+      const res = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{ this is not valid json ]',
+      });
+      assert.equal(res.status, 400); // body-parser SyntaxError honored, not mislabeled as a server error
+    });
+
     await test('byEmploymentType counts ACTIVE only (sum never exceeds active headcount)', async () => {
       // Terminate one employee, then the employment-type breakdown must still sum to
       // exactly the ACTIVE headcount — never counting the terminated row.

@@ -26,6 +26,24 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return res.status(400).json({ error: 'Database request error', code: err.code });
   }
 
+  // express.json() (body-parser) throws http-errors-style errors that carry their
+  // own correct status: malformed JSON → 400 (entity.parse.failed), oversized body
+  // → 413 (entity.too.large). Honor that 4xx instead of mislabeling routine client
+  // input as a 500 (and logging it as an unhandled error / tripping 5xx alerts).
+  // Never echo a raw SyntaxError message — it can contain bytes of the bad body.
+  const httpStatus =
+    (err as { status?: number; statusCode?: number })?.status ??
+    (err as { statusCode?: number })?.statusCode;
+  if (typeof httpStatus === 'number' && httpStatus >= 400 && httpStatus < 500) {
+    const safe =
+      err instanceof SyntaxError
+        ? 'Malformed request body'
+        : (err as { expose?: boolean })?.expose && err instanceof Error
+          ? err.message
+          : 'Bad request';
+    return res.status(httpStatus).json({ error: safe });
+  }
+
   const message = err instanceof Error ? err.message : String(err);
   console.error('[unhandled error]', {
     method: req.method,
