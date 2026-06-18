@@ -17,7 +17,7 @@ import { Spinner, Empty, Modal, Field } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { useConfirm } from '../../components/useConfirm';
 import { useToast } from '../../components/useToast';
-import { fmtDate, fmtMoney, fmtAxis } from '../../lib/format';
+import { fmtMoney, fmtAxis } from '../../lib/format';
 
 export default function FinancialTab({ employee, manage }: TabProps) {
   const confirm = useConfirm();
@@ -39,7 +39,9 @@ export default function FinancialTab({ employee, manage }: TabProps) {
   };
 
   const chart = (data ?? []).map((m) => ({
-    year: String(new Date(m.periodDate).getFullYear()),
+    // periodDate is stored as UTC midnight (Jan-1 anchor). Read the year in UTC, or a
+    // viewer west of UTC sees every entry under the PREVIOUS year.
+    year: String(new Date(m.periodDate).getUTCFullYear()),
     Base: m.baseSalary,
     Bonus: m.bonus,
     Equity: m.equity,
@@ -59,7 +61,7 @@ export default function FinancialTab({ employee, manage }: TabProps) {
           <h2>Financial growth</h2>
           <span className="card-title-sub">
             Total compensation over time
-            {growth != null && first && ` · +${growth}% since ${new Date(first.periodDate).getFullYear()}`}
+            {growth != null && first && ` · +${growth}% since ${new Date(first.periodDate).getUTCFullYear()}`}
           </span>
         </div>
         {manage && (
@@ -82,7 +84,7 @@ export default function FinancialTab({ employee, manage }: TabProps) {
               style={{ height: 260, marginBottom: 14 }}
               role="img"
               aria-label={`Total compensation by year — base, bonus and equity.${
-                growth != null ? ` Up ${growth}% since ${new Date(data[0].periodDate).getFullYear()}.` : ''
+                growth != null ? ` Up ${growth}% since ${new Date(data[0].periodDate).getUTCFullYear()}.` : ''
               } Full data in the table below.`}
             >
               <ResponsiveContainer width="100%" height="100%">
@@ -116,7 +118,7 @@ export default function FinancialTab({ employee, manage }: TabProps) {
               <tbody>
                 {[...data].reverse().map((m) => (
                   <tr key={m.id}>
-                    <td>{fmtDate(m.periodDate, 'yyyy')}</td>
+                    <td>{String(new Date(m.periodDate).getUTCFullYear())}</td>
                     <td className="text-right tabular">{fmtMoney(m.baseSalary, m.currency)}</td>
                     <td className="text-right tabular">{fmtMoney(m.bonus, m.currency)}</td>
                     <td className="text-right tabular">{fmtMoney(m.equity, m.currency)}</td>

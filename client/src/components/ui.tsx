@@ -17,7 +17,10 @@ export function Avatar({
 }) {
   const cls = `avatar${size ? ' ' + size : ''}`;
   const name = `${first ?? ''} ${last ?? ''}`.trim();
-  if (url) return <img className={cls} src={url} alt={name} loading="lazy" decoding="async" />;
+  // Defense-in-depth: only ever render http(s) image sources, so a non-http URL that
+  // somehow slipped past server validation can't reach an active sink. Otherwise fall
+  // through to the initials avatar.
+  if (url && /^https?:\/\//i.test(url)) return <img className={cls} src={url} alt={name} loading="lazy" decoding="async" />;
   const seed = `${first ?? ''}${last ?? ''}` || '?';
   return (
     <div

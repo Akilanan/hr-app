@@ -114,8 +114,10 @@ const employeeBodySchema = z.object({
   departmentId: z.string().max(40).optional().nullable(),
   managerId: z.string().max(40).optional().nullable(),
   bio: z.string().max(2000).optional().nullable(),
-  // Must be a valid http(s) URL (prevents javascript:/data: URIs in <img src>).
-  avatarUrl: z.union([z.url().max(2048), z.literal('')]).optional().nullable(),
+  // Must be an http(s) URL — the `protocol` filter is REQUIRED: bare z.url() in zod 4
+  // accepts javascript:/data:/file: schemes, which would defeat the point. This blocks
+  // those (verified) and only allows http/https into the <img src> render sink.
+  avatarUrl: z.union([z.url({ protocol: /^https?$/ }).max(2048), z.literal('')]).optional().nullable(),
 });
 
 /** POST /employees — create (HR/Admin only). */
@@ -126,7 +128,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const data = req.body as z.infer<typeof employeeBodySchema>;
     const employee = await prisma.$transaction(async (tx) => {
-      const emp = await tx.employee.create({ data: { ...data, terminationDate: null } });
+      // Normalize the email to lowercase (as the CSV import does) so the directory
+      // can't hold case-variant duplicates of the same identity.
+      const emp = await tx.employee.create({ data: { ...data, email: data.email.toLowerCase(), terminationDate: null } });
       await recordHistoryTx(tx, {
         employeeId: emp.id,
         eventType: 'HIRED',
@@ -312,9 +316,23 @@ router.patch(
     if (data.managerId && data.managerId === employee.id) {
       throw new ApiError(400, 'An employee cannot be their own manager.');
     }
+    if (data.email) data.email = data.email.toLowerCase(); // keep the login/identity key normalized
+
+    const becomingTerminated = data.status === 'TERMINATED' && employee.status !== 'TERMINATED';
+    const leavingTerminated = !!data.status && data.status !== 'TERMINATED' && employee.status === 'TERMINATED';
 
     const updated = await prisma.$transaction(async (tx) => {
-      const u = await tx.employee.update({ where: { id: employee.id }, data });
+      const u = await tx.employee.update({
+        where: { id: employee.id },
+        // Stamp terminationDate when the person is terminated and clear it if they're
+        // reinstated, so the record is never internally inconsistent (TERMINATED with a
+        // null date, or ACTIVE with a stale one).
+        data: {
+          ...data,
+          ...(becomingTerminated ? { terminationDate: new Date() } : {}),
+          ...(leavingTerminated ? { terminationDate: null } : {}),
+        },
+      });
       if (data.status && data.status !== employee.status) {
         await recordHistoryTx(tx, {
           employeeId: employee.id,
@@ -323,6 +341,13 @@ router.patch(
           metadata: { from: employee.status, to: data.status },
           createdBy: req.user!.email,
         });
+        // Terminating must also cut off app access: deactivate the linked login and
+        // bump tokenVersion to revoke any live JWTs. Reinstating restores the login.
+        if (becomingTerminated) {
+          await tx.user.updateMany({ where: { employeeId: employee.id }, data: { isActive: false, tokenVersion: { increment: 1 } } });
+        } else if (leavingTerminated) {
+          await tx.user.updateMany({ where: { employeeId: employee.id }, data: { isActive: true } });
+        }
       }
       return u;
     });

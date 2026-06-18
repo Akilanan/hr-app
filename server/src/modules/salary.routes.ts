@@ -60,6 +60,14 @@ router.post(
     const currency = data.currency ?? employee.currency;
 
     const change = await prisma.$transaction(async (tx) => {
+      // Lock the employee row up-front so concurrent salary writes serialize: under
+      // Postgres READ COMMITTED the newest-change guard below can't see a sibling
+      // transaction's uncommitted row, so two concurrent writes could both pass it
+      // and leave currentSalary at the older value (lost update). SQLite serializes
+      // writers already and has no FOR UPDATE, so it's skipped there (and in tests).
+      if (!process.env.DATABASE_URL?.startsWith('file:')) {
+        await tx.$queryRaw`SELECT id FROM "Employee" WHERE id = ${employee.id} FOR UPDATE`;
+      }
       const created = await tx.salaryChange.create({
         data: {
           employeeId: employee.id,
@@ -129,6 +137,11 @@ router.delete(
       const employee = await tx.employee.findUnique({ where: { id: change.employeeId } });
       if (!employee) throw new ApiError(404, 'Employee not found');
       assertPermission(canManage(req.user!, employee));
+      // Serialize with concurrent salary writers before recomputing currentSalary
+      // (same lost-update race as the create path). No-op on SQLite/tests.
+      if (!process.env.DATABASE_URL?.startsWith('file:')) {
+        await tx.$queryRaw`SELECT id FROM "Employee" WHERE id = ${employee.id} FOR UPDATE`;
+      }
 
       await tx.salaryChange.delete({ where: { id: change.id } });
       // Recompute the denormalized Employee.currentSalary only when the deleted row

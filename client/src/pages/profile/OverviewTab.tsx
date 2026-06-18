@@ -40,7 +40,8 @@ export default function OverviewTab({ employee }: TabProps) {
   const s = overview.data?.summary;
 
   const compData = (overview.data?.financialGrowth ?? []).map((f) => ({
-    year: String(new Date(f.periodDate).getFullYear()),
+    // UTC year — periodDate is stored as UTC midnight; local-time read shifts it a year west of UTC.
+    year: String(new Date(f.periodDate).getUTCFullYear()),
     Base: f.baseSalary,
     Bonus: f.bonus,
     Equity: f.equity,

@@ -628,6 +628,45 @@ async function main() {
       const typeSum = ov.byEmploymentType.reduce((a: number, t: { count: number }) => a + t.count, 0);
       assert.equal(typeSum, ov.headcount.active); // pie total === active KPI, not all-status
     });
+
+    /* ------------------- pass-4 adversarial audit regressions ------------ */
+    await test('avatarUrl rejects non-http(s) schemes (javascript:/data:), accepts https', async () => {
+      const bad = await req('PATCH', `/employees/${report.id}`, { token: admin.token, body: { avatarUrl: 'javascript:alert(1)' } });
+      assert.equal(bad.status, 400); // zod url protocol filter blocks the XSS-y scheme
+      const data = await req('PATCH', `/employees/${report.id}`, { token: admin.token, body: { avatarUrl: 'data:text/html,<script>1</script>' } });
+      assert.equal(data.status, 400);
+      const ok = await req('PATCH', `/employees/${report.id}`, { token: admin.token, body: { avatarUrl: 'https://example.com/a.png' } });
+      assert.equal(ok.status, 200);
+    });
+
+    await test('employee email is normalized to lowercase on create', async () => {
+      const r = await req('POST', '/employees', {
+        token: admin.token,
+        body: { employeeCode: 'CASE1', firstName: 'Mixed', lastName: 'Case', email: 'Mixed.Case@Example.COM', hireDate: '2025-01-01', jobTitle: 'Engineer' },
+      });
+      assert.equal(r.status, 201);
+      assert.equal(r.data.data.email, 'mixed.case@example.com');
+    });
+
+    await test('terminating an employee stamps terminationDate AND revokes their login', async () => {
+      // Fresh employee + linked login so we don't disturb the shared fixtures.
+      const e = await prisma.employee.create({
+        data: { employeeCode: 'TERM1', firstName: 'Tia', lastName: 'Term', email: 'tia.term@test.com', hireDate: new Date('2022-01-01'), jobTitle: 'Engineer', departmentId: dept.id },
+      });
+      await prisma.user.create({ data: { email: 'tia@test.com', passwordHash: pw, role: 'EMPLOYEE', employeeId: e.id } });
+      assert.equal((await login('tia@test.com')).status, 200); // can log in before
+
+      const term = await req('PATCH', `/employees/${e.id}`, { token: admin.token, body: { status: 'TERMINATED' } });
+      assert.equal(term.status, 200);
+      assert.ok(term.data.data.terminationDate, 'terminationDate is stamped on termination'); // (h)
+      assert.equal((await login('tia@test.com')).status, 401); // login revoked (isActive=false) — (g)
+
+      // Reinstating restores access and clears the date.
+      const back = await req('PATCH', `/employees/${e.id}`, { token: admin.token, body: { status: 'ACTIVE' } });
+      assert.equal(back.status, 200);
+      assert.equal(back.data.data.terminationDate, null);
+      assert.equal((await login('tia@test.com')).status, 200);
+    });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();

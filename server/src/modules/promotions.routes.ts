@@ -47,6 +47,12 @@ router.post(
     const fromLevel = data.fromLevel ?? employee.level;
 
     const promotion = await prisma.$transaction(async (tx) => {
+      // Lock the employee row so concurrent promotion writes serialize on the
+      // newest-change guard below (same lost-update race as the salary route).
+      // No-op on SQLite/tests (serialized writers, no FOR UPDATE).
+      if (!process.env.DATABASE_URL?.startsWith('file:')) {
+        await tx.$queryRaw`SELECT id FROM "Employee" WHERE id = ${employee.id} FOR UPDATE`;
+      }
       const created = await tx.promotion.create({
         data: {
           employeeId: employee.id,
