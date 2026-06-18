@@ -102,6 +102,11 @@ router.patch(
         data: {
           ...data,
           progress: becomingCompleted ? (data.progress ?? 100) : data.progress,
+          // completedDate reflects the goal's CURRENT completion: set it when the goal
+          // becomes COMPLETED, clear it when the status moves AWAY from COMPLETED (so an
+          // on-hold/in-progress goal never shows a stale "completed on" date), and leave
+          // it untouched for non-status edits. The permanent audit of when it was first
+          // completed is the GOAL_COMPLETED history event recorded below.
           completedDate: becomingCompleted ? new Date() : data.status && data.status !== 'COMPLETED' ? null : undefined,
         },
       });

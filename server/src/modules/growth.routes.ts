@@ -27,12 +27,14 @@ router.get(
   }),
 );
 
+// 1B cap on every component matches Employee.currentSalary + salary-change routes.
+const COMP_CAP = 1_000_000_000;
 const financialSchema = z.object({
   periodDate: z.coerce.date(),
-  baseSalary: z.number().int().nonnegative(),
-  bonus: z.number().int().nonnegative().optional().default(0),
-  equity: z.number().int().nonnegative().optional().default(0),
-  totalCompensation: z.number().int().nonnegative().optional(),
+  baseSalary: z.number().int().nonnegative().max(COMP_CAP),
+  bonus: z.number().int().nonnegative().max(COMP_CAP).optional().default(0),
+  equity: z.number().int().nonnegative().max(COMP_CAP).optional().default(0),
+  totalCompensation: z.number().int().nonnegative().max(COMP_CAP).optional(),
   currency: z.string().optional(),
 });
 

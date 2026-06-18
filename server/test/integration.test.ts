@@ -259,9 +259,12 @@ async function main() {
       const asMgr = await req('GET', '/dashboard/overview', { token: mgr.token });
       assert.equal(asMgr.status, 200);
       assert.equal(asMgr.data.data.compensation, null); // comp hidden from managers
-      assert.ok(asMgr.data.data.byDepartment.every((d: { avgSalary: unknown }) => d.avgSalary === null));
+      // Per-dept avg salary was removed for EVERYONE (it mixed currencies → meaningless),
+      // so byDepartment must carry headcount only — no avgSalary field at all.
+      assert.ok(asMgr.data.data.byDepartment.every((d: object) => !('avgSalary' in d)));
       const asAdmin = await req('GET', '/dashboard/overview', { token: admin.token });
       assert.equal(typeof asAdmin.data.data.compensation.avgSalary, 'number'); // ADMIN sees comp
+      assert.ok(asAdmin.data.data.byDepartment.every((d: object) => !('avgSalary' in d)));
     });
 
     await test('financial-growth edit is written to the audit timeline', async () => {
@@ -469,6 +472,94 @@ async function main() {
     await test('writes are persisted to the database', async () => {
       const count = await prisma.employee.count();
       assert.equal(count, 3);
+    });
+
+    await test('CSV import enforces the 1B salary cap (valid row imports, over-cap row rejected)', async () => {
+      const csv = [
+        'employeeCode,firstName,lastName,email,jobTitle,currentSalary',
+        'IMP1,Ima,Port,ima.port@test.com,Engineer,500000',
+        'IMP2,Over,Cap,over.cap@test.com,Engineer,99999999999',
+      ].join('\n');
+      const r = await req('POST', '/employees/import', { token: admin.token, body: { csv } });
+      assert.equal(r.status, 201);
+      assert.equal(r.data.data.created, 1); // the in-bounds row imported
+      assert.equal(r.data.data.failed, 1); // the >1B row rejected, not clamped/swallowed
+      assert.ok(
+        r.data.data.errors.some((e: { error: string }) => /cap/i.test(e.error)),
+        'the over-cap row should report the cap error',
+      );
+    });
+
+    /* ------------------- deep-logic audit regressions -------------------- */
+    await test('financial-growth rejects a component above the 1B cap (400)', async () => {
+      const r = await req('POST', `/employees/${report.id}/financial-growth`, {
+        token: admin.token,
+        body: { periodDate: '2025-03-01', baseSalary: 2_000_000_000 },
+      });
+      assert.equal(r.status, 400); // .max(1B) on baseSalary — no uncapped comp can slip in
+    });
+
+    await test('salary change honors the supplied currency (not a hardcoded one)', async () => {
+      const r = await req('POST', `/employees/${report.id}/salary-changes`, {
+        token: admin.token,
+        body: { newSalary: 2_000_000, changeType: 'RAISE', effectiveDate: '2026-07-01', currency: 'USD', applyToEmployee: false },
+      });
+      assert.equal(r.status, 201);
+      assert.equal(r.data.data.currency, 'USD'); // stored currency = caller's, not employee default
+      const hist = await req('GET', `/employees/${report.id}/history`, { token: admin.token });
+      assert.ok(
+        hist.data.data.some((e: { eventType: string; title: string }) => e.eventType === 'SALARY_CHANGE' && e.title.includes('USD')),
+        'the salary timeline event should be labelled in the supplied currency',
+      );
+    });
+
+    await test('deleting a title-only promotion reverts level to the last LEVELED promotion', async () => {
+      // A → leveled, B → title-only (null level), C → leveled; deleting C must revert
+      // jobTitle to B but level to A (skipping B's null level), never to null.
+      const mk = (toTitle: string, toLevel: string | undefined, effectiveDate: string) =>
+        req('POST', `/employees/${report.id}/promotions`, { token: admin.token, body: { toTitle, toLevel, effectiveDate } });
+      await mk('Staff Engineer', 'L5', '2025-01-01');
+      await mk('Senior Staff', undefined, '2025-06-01'); // null toLevel = "no level change"
+      const c = await mk('Principal Engineer', 'L7', '2025-09-01');
+      assert.equal(c.status, 201);
+      const before = await req('GET', `/employees/${report.id}`, { token: admin.token });
+      assert.equal(before.data.data.level, 'L7');
+      const del = await req('DELETE', `/promotions/${c.data.data.id}`, { token: admin.token });
+      assert.equal(del.status, 204);
+      const after = await req('GET', `/employees/${report.id}`, { token: admin.token });
+      assert.equal(after.data.data.jobTitle, 'Senior Staff'); // reverts to newest remaining promotion
+      assert.equal(after.data.data.level, 'L5'); // …but level to the newest LEVELED one (not null)
+    });
+
+    await test('MANAGER recent-activity hides salary figures; ADMIN sees them', async () => {
+      // A far-future salary change guarantees a figure-bearing SALARY_CHANGE event at
+      // the top of the (occurredAt-desc) activity feed.
+      await req('POST', `/employees/${other.id}/salary-changes`, {
+        token: admin.token,
+        body: { newSalary: 7_000_000, changeType: 'RAISE', effectiveDate: '2030-01-01' },
+      });
+      const asMgr = (await req('GET', '/dashboard/overview', { token: mgr.token })).data.data.recentActivity;
+      const mgrSalary = asMgr.filter((e: { eventType: string }) => e.eventType === 'SALARY_CHANGE');
+      assert.ok(mgrSalary.length > 0, 'fixture should put a SALARY_CHANGE in the feed');
+      assert.ok(
+        mgrSalary.every((e: { title: string }) => e.title === 'Compensation updated'),
+        'a MANAGER must never see a salary figure in the activity feed',
+      );
+      const asAdmin = (await req('GET', '/dashboard/overview', { token: admin.token })).data.data.recentActivity;
+      assert.ok(
+        asAdmin.some((e: { eventType: string; title: string }) => e.eventType === 'SALARY_CHANGE' && /\d/.test(e.title)),
+        'an ADMIN still sees the actual figure',
+      );
+    });
+
+    await test('byEmploymentType counts ACTIVE only (sum never exceeds active headcount)', async () => {
+      // Terminate one employee, then the employment-type breakdown must still sum to
+      // exactly the ACTIVE headcount — never counting the terminated row.
+      await prisma.employee.update({ where: { id: other.id }, data: { status: 'TERMINATED' } });
+      const ov = (await req('GET', '/dashboard/overview', { token: admin.token })).data.data;
+      assert.ok(ov.headcount.terminated >= 1, 'fixture should have a terminated employee');
+      const typeSum = ov.byEmploymentType.reduce((a: number, t: { count: number }) => a + t.count, 0);
+      assert.equal(typeSum, ov.headcount.active); // pie total === active KPI, not all-status
     });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

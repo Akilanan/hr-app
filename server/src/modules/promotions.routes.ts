@@ -110,14 +110,21 @@ router.delete(
       // Revert title/level only if THIS promotion is what set the current title,
       // so we don't clobber a title changed through other means.
       if (employee.jobTitle === promotion.toTitle) {
-        const latest = await tx.promotion.findFirst({
+        const remaining = await tx.promotion.findMany({
           where: { employeeId: employee.id },
           orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
         });
+        const latest = remaining[0];
+        // jobTitle reverts to the newest remaining promotion. Level is independent:
+        // revert to the newest remaining promotion that actually SET a level (a null
+        // toLevel = "no level change", so it must not be treated as the level), then
+        // the deleted promotion's fromLevel baseline, then the current level as a last
+        // resort so we never wipe a level we can't recompute.
+        const latestWithLevel = remaining.find((p) => p.toLevel != null);
         await tx.employee.update({
           where: { id: employee.id },
           data: latest
-            ? { jobTitle: latest.toTitle, level: latest.toLevel ?? employee.level }
+            ? { jobTitle: latest.toTitle, level: latestWithLevel?.toLevel ?? promotion.fromLevel ?? employee.level }
             : { jobTitle: promotion.fromTitle ?? employee.jobTitle, level: promotion.fromLevel ?? employee.level },
         });
       }

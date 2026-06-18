@@ -91,6 +91,7 @@ export function refreshAccessToken(): Promise<string | null> {
       } catch {
         setToken(null);
         setSeen(false);
+        purgeLegacyStorage();
         return null;
       }
     })().finally(() => {

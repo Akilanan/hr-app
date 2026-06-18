@@ -57,6 +57,7 @@ router.post(
 
     // A bonus never moves base salary; otherwise honor the caller's applyToEmployee.
     const applied = !isBonus && data.applyToEmployee;
+    const currency = data.currency ?? employee.currency;
 
     const change = await prisma.$transaction(async (tx) => {
       const created = await tx.salaryChange.create({
@@ -64,7 +65,7 @@ router.post(
           employeeId: employee.id,
           previousSalary,
           newSalary: data.newSalary,
-          currency: data.currency ?? employee.currency,
+          currency,
           changeType: data.changeType,
           percentChange,
           effectiveDate: data.effectiveDate,
@@ -98,7 +99,7 @@ router.post(
         title:
           data.changeType === 'BONUS'
             ? `Bonus awarded`
-            : `Salary ${data.newSalary >= previousSalary ? 'increased' : 'decreased'} to ₹${data.newSalary.toLocaleString('en-IN')}`,
+            : `Salary ${data.newSalary >= previousSalary ? 'increased' : 'decreased'} to ${currency} ${data.newSalary.toLocaleString('en-IN')}`,
         description: data.reason,
         metadata: {
           previousSalary,

@@ -72,9 +72,10 @@ router.get(
         by: ['departmentId'],
         where: { status: 'ACTIVE' },
         _count: { _all: true },
-        _avg: { currentSalary: true },
       }),
-      prisma.employee.groupBy({ by: ['employmentType'], _count: { _all: true } }),
+      // ACTIVE only, to match byDepartment/byCurrency — otherwise the employment-type
+      // pie total could exceed the Active headcount KPI.
+      prisma.employee.groupBy({ by: ['employmentType'], where: { status: 'ACTIVE' }, _count: { _all: true } }),
       prisma.department.findMany({ select: { id: true, name: true } }),
       prisma.promotion.count({ where: { effectiveDate: { gte: yearStart } } }),
       prisma.salaryChange.count({ where: { effectiveDate: { gte: yearStart } } }),
@@ -98,11 +99,12 @@ router.get(
     ]);
 
     const deptName = new Map(departments.map((d) => [d.id, d.name]));
+    // Per-department headcount only. (A per-dept avg salary was removed: it was never
+    // rendered and mixed currencies within a department, producing a meaningless number.)
     const byDepartment = byDeptRaw.map((d) => ({
       departmentId: d.departmentId,
       department: d.departmentId ? deptName.get(d.departmentId) ?? 'Unknown' : 'Unassigned',
       headcount: d._count._all,
-      avgSalary: fullAccess ? Math.round(d._avg.currentSalary ?? 0) : null,
     }));
 
     const goalCounts = goalAgg.reduce<Record<string, number>>((acc, g) => {
@@ -157,7 +159,12 @@ router.get(
           employeeId: e.employeeId,
           employeeName: `${e.employee.firstName} ${e.employee.lastName}`,
           eventType: e.eventType,
-          title: e.title,
+          // SALARY_CHANGE titles embed the actual figure (e.g. "Salary increased to
+          // INR 5,00,000" / "Total compensation recorded (...)"). Compensation is
+          // ADMIN/HR-only, so a MANAGER gets a figure-free generic label — the same
+          // "dashboard minus comp" rule applied to the totals above. The eventType is
+          // still sent so the client can render the right icon.
+          title: !fullAccess && e.eventType === 'SALARY_CHANGE' ? 'Compensation updated' : e.title,
           occurredAt: e.occurredAt,
         })),
       },

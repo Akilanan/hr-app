@@ -219,6 +219,9 @@ router.post(
           const n = Number(cleaned);
           if (!cleaned || !Number.isFinite(n)) throw new Error(`invalid currentSalary "${r.currentSalary}" (expected a number)`);
           salary = Math.round(n);
+          // Enforce the same 1B business cap the create/PATCH/salary-change paths use,
+          // so a CSV can't smuggle in an out-of-bounds salary.
+          if (salary > 1_000_000_000) throw new Error(`currentSalary "${r.currentSalary}" exceeds the 1,000,000,000 cap`);
         }
         const status = (EMPLOYEE_STATUSES as readonly string[]).includes((r.status ?? '').toUpperCase())
           ? r.status!.toUpperCase()
