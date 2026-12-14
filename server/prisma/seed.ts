@@ -201,6 +201,12 @@ function equityFor(level: string, base: number): number {
 /* --------------------------------- run ------------------------------------- */
 
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing to run the destructive demo seed in production. Use the documented production admin/bootstrap process instead.',
+    );
+  }
+
   console.log('Clearing existing data...');
   await prisma.historyEvent.deleteMany();
   await prisma.performanceMetric.deleteMany();
