@@ -1,0 +1,139 @@
+name: Validate Prisma 7 migration
+
+on:
+  push:
+    branches:
+      - chore/prisma-7-postgresql-adapter
+    paths:
+      - server/package.json
+      - server/prisma/**
+      - server/prisma.config.ts
+      - server/src/**/*.ts
+      - server/test/**
+      - server/.env.example
+      - .github/workflows/prisma7-migration-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: people
+          POSTGRES_PASSWORD: people
+          POSTGRES_DB: people_management_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U people -d people_management_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://people:people@localhost:5432/people_management_test?schema=public
+      TEST_DATABASE_URL: postgresql://people:people@localhost:5432/people_management_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install root and client dependencies
+        run: |
+          npm ci
+          npm ci --prefix client
+
+      - name: Resolve Prisma 7 packages and refresh server lockfile
+        run: npm install --prefix server --no-audit --no-fund
+
+      - name: Verify locked server installation
+        run: npm ci --prefix server
+
+      - name: Generate Prisma Client
+        working-directory: server
+        run: npx prisma generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: |
+          npm --prefix server run typecheck
+          npm --prefix client run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Integration tests
+        run: npm --prefix server test
+
+      - name: Audit server dependencies
+        run: npm audit --prefix server --json > server-audit.json || true
+
+      - name: Fail on critical or high advisories
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('server-audit.json', 'utf8'));
+          const counts = report.metadata?.vulnerabilities ?? {};
+          console.log(JSON.stringify(counts, null, 2));
+          const vulnerable = Object.entries(report.vulnerabilities ?? {}).map(([name, item]) => ({
+            name,
+            severity: item.severity,
+            direct: item.isDirect,
+            range: item.range,
+            fixAvailable: item.fixAvailable
+          }));
+          console.log(JSON.stringify(vulnerable, null, 2));
+          if ((counts.critical ?? 0) > 0 || (counts.high ?? 0) > 0) {
+            process.exit(1);
+          }
+          NODE
+
+      - name: Upload verified lockfile and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: prisma7-migration-validation
+          path: |
+            server/package-lock.json
+            server-audit.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-lockfile:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/prisma-7-postgresql-adapter
+
+      - name: Download verified lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: prisma7-migration-validation
+          path: /tmp/prisma7-validation
+
+      - name: Commit refreshed server lockfile
+        run: |
+          cp /tmp/prisma7-validation/server/package-lock.json server/package-lock.json
+          if git diff --quiet -- server/package-lock.json; then
+            echo "Server lockfile is already current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/package-lock.json
+          git commit -m "chore(deps): lock Prisma 7 PostgreSQL adapter"
+          git push origin chore/prisma-7-postgresql-adapter
