@@ -1,5 +1,7 @@
 # PeopleHub — People Management System
 
+[![CI](https://github.com/Akilanan/hr-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Akilanan/hr-app/actions/workflows/ci.yml)
+
 A full-stack people-management application: employee **history cards**, **promotion** and **salary-change** tracking, **performance reviews**, **financial** & **career growth**, **learning goals**, and a **performance-monitoring** dashboard. Built to hold and process large datasets, with JWT auth and role-based access.
 
 ## Stack
