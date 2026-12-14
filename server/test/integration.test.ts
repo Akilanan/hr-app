@@ -46,7 +46,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
 async function main() {
   // Reset only the explicitly named test database. The guard above prevents
   // accidental resets of a developer's normal database or a production URL.
-  execSync('npx prisma db push --force-reset --skip-generate', {
+  execSync('npx prisma db push --force-reset', {
     cwd: SERVER_DIR,
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: 'pipe',
