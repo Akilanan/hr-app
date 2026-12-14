@@ -6,9 +6,7 @@
  * Idempotent + non-destructive: skips entirely if employees already exist and
  * never deletes data. Disable with SEED_DEMO=false. Run via: npm run seed-demo.
  */
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { prisma } from '../src/lib/prisma';
 
 /* --------------------------------- helpers -------------------------------- */
 
