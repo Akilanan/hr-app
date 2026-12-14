@@ -1,124 +1,125 @@
 # PeopleHub — People Management System
 
 [![CI](https://github.com/Akilanan/hr-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Akilanan/hr-app/actions/workflows/ci.yml)
+[![Dependency audit](https://github.com/Akilanan/hr-app/actions/workflows/dependency-audit.yml/badge.svg)](https://github.com/Akilanan/hr-app/actions/workflows/dependency-audit.yml)
 
-A full-stack people-management application: employee **history cards**, **promotion** and **salary-change** tracking, **performance reviews**, **financial** & **career growth**, **learning goals**, and a **performance-monitoring** dashboard. Built to hold and process large datasets, with JWT auth and role-based access.
+A full-stack people-management application that brings employee history, career progression, performance reviews, learning goals, and KPI monitoring into one workspace.
 
-## Stack
+> **Project status:** student-built portfolio project / local demonstration. It uses generated sample company data and demo accounts. It has not been independently security-reviewed or validated for use with real employee or payroll data.
 
-| Layer    | Tech                                                          |
-| -------- | ------------------------------------------------------------ |
-| Backend  | Node + Express + TypeScript, Prisma ORM                      |
-| Database | SQLite (dev) — schema is **PostgreSQL-ready** for production |
-| Auth     | JWT + bcrypt, roles: `ADMIN`, `HR`, `MANAGER`, `EMPLOYEE`    |
-| Frontend | React + Vite + TypeScript, Recharts                          |
+## What it demonstrates
 
-## Prerequisites
+- **People directory and profiles** — employee records, reporting relationships, and history timelines.
+- **Career progression** — promotion history, salary-change records, and career milestones.
+- **Performance workflows** — reviews, competencies, learning goals, and acknowledgement flows.
+- **Monitoring dashboard** — KPI trends and employee-level performance data.
+- **Role-based access** — Admin, HR, Manager, and Employee permissions enforced by the API.
+- **API and test coverage** — Express endpoints, permission checks, integration tests, TypeScript checks, and automated CI.
 
-- **Node.js 18+** (you have v24 ✓) and npm.
+## Technology
 
-## Quick start
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Recharts |
+| Backend | Node.js, Express, TypeScript |
+| Data access | Prisma ORM |
+| Local database | SQLite |
+| Authentication | JWT, bcrypt |
+| Quality checks | ESLint, TypeScript, Node test scripts, GitHub Actions |
 
-From the project root (`people-management/`):
+The committed Prisma schema is configured for SQLite local development. A PostgreSQL deployment path is documented in `docs/DEPLOY_RENDER.md`; a passing local CI build is not proof of a configured or production deployment.
+
+## Run locally
+
+### Requirements
+
+- Node.js 20 or later
+- npm
+- Git
+
+### Setup
+
+Clone the repository and open its root folder:
 
 ```bash
-npm install            # installs the concurrently runner
-npm run setup          # installs server + client deps, creates the DB, seeds demo data
-npm run dev            # starts API (http://localhost:4000) + web app (http://localhost:5173)
+git clone https://github.com/Akilanan/hr-app.git
+cd hr-app
 ```
 
-Then open **http://localhost:5173** and sign in with a demo account.
+Create the server environment file:
 
-> If you prefer to do it step by step:
-> ```bash
-> npm --prefix server install
-> npm --prefix client install
-> npm --prefix server run db:push   # create SQLite schema + generate Prisma client
-> npm --prefix server run seed      # load ~16 employees with multi-year history
-> npm run dev
-> ```
-
-## Demo accounts
-
-All use the password **`demo1234`**:
-
-| Role     | Email              | Can do                                              |
-| -------- | ------------------ | --------------------------------------------------- |
-| Admin    | admin@demo.com     | Everything — full CRUD on all people & data         |
-| HR       | hr@demo.com        | Full people data access                             |
-| Manager  | manager@demo.com   | Manage their direct reports (reviews, comp, goals)  |
-| Employee | employee@demo.com  | View own record, manage own learning goals          |
-
-## Features
-
-- **History Card** — a unified, filterable activity timeline per employee.
-- **Promotions** — title/level progression that updates the employee record.
-- **Salary changes** — full compensation change log with % deltas and a trend chart.
-- **Performance** — reviews with overall + per-competency ratings; employees acknowledge their own.
-- **Financial growth** — yearly base/bonus/equity total-compensation series.
-- **Career growth** — milestones (promotions, certifications, awards, projects…).
-- **Learning goals** — development goals with status, priority and progress tracking.
-- **Performance monitoring** — monthly KPI/OKR time-series, org-wide dashboards & trends.
-
-## Project structure
-
+**Windows PowerShell**
+```powershell
+Copy-Item server/.env.example server/.env
 ```
-people-management/
-├── docs/                   # project documentation (see below)
-├── scripts/                # setup / utility scripts
-├── server/                 # Express + Prisma API
-│   ├── prisma/
-│   │   ├── schema.prisma    # data model (Postgres-ready)
-│   │   └── seed.ts          # demo-data generator
-│   └── src/
-│       ├── app.ts, index.ts
-│       ├── config/, lib/, middleware/
-│       └── modules/         # one router per domain
-└── client/                 # React + Vite SPA
-    └── src/
-        ├── api/, auth/, components/, lib/
-        └── pages/           # dashboard, directory, profile (+ tabs), monitoring
+
+**macOS / Linux**
+```bash
+cp server/.env.example server/.env
 ```
+
+Install locked dependencies, create the local database, and load sample records:
+
+```bash
+npm run setup
+```
+
+Start the API and frontend:
+
+```bash
+npm run dev
+```
+
+Open the frontend at [http://localhost:5173](http://localhost:5173). The API runs at [http://localhost:4000](http://localhost:4000), with health endpoint at `/api/health`.
+
+### Local demo accounts
+
+The local `npm run seed` command creates these demo accounts:
+
+| Role | Email |
+|---|---|
+| Admin | `admin@demo.com` |
+| HR | `hr@demo.com` |
+| Manager | `manager@demo.com` |
+| Employee | `employee@demo.com` |
+
+**Local demo password:** `demo1234`.
+
+These credentials are intentionally limited to a disposable local database. Do not deploy the seeded accounts, password, or sample employee records. For a separate local admin, use the `create-admin` script described below.
+
+> **Important:** `npm run seed` is destructive. It deletes the existing demo database records and recreates the sample dataset. Do not run it against a database containing data you need to keep. The seed script now refuses to run when `NODE_ENV=production`.
+
+## Useful commands
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start API and frontend together |
+| `npm run build` | Build the server and frontend |
+| `npm run lint` | Lint client and server source |
+| `npm --prefix server run typecheck` | Check server TypeScript |
+| `npm --prefix client run typecheck` | Check client TypeScript |
+| `npm --prefix server test` | Run permission and API integration tests |
+| `npm run db:setup` | Create/update the local SQLite schema |
+| `npm run seed` | **Destructively reset and load demo data** |
+| `npm --prefix server run create-admin` | Create or reset an administrator account |
+
+## CI and dependency maintenance
+
+GitHub Actions verifies clean dependency installation, Prisma client generation, linting, both TypeScript projects, production builds, and server tests.
+
+The dependency audit workflow produces separate npm audit reports for the root, server, and client dependency trees. Dependabot proposes routine dependency updates; review each pull request and its CI results before merging. Major upgrades are assessed separately.
 
 ## Documentation
 
-Detailed docs live in [`docs/`](docs/):
+- [Improvement log](docs/IMPROVEMENTS.md)
+- [UI/UX notes](docs/IMMERSIVE_UIUX.md)
+- [Build stack](docs/BUILD_STACK.md)
+- [Deployment notes](docs/DEPLOY_RENDER.md)
 
-- [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) — prioritized audit & improvement log (done + roadmap).
-- [`docs/IMMERSIVE_UIUX.md`](docs/IMMERSIVE_UIUX.md) — immersive UI research, design system & build notes.
-- [`docs/BUILD_STACK.md`](docs/BUILD_STACK.md) — app-building toolkit & default stacks.
+## Limitations and responsible use
 
-Setup/utility scripts live in [`scripts/`](scripts/).
+This is a portfolio prototype, not a verified HR/payroll product. Use generated sample data only. Before any real deployment, complete a security review, configure production-grade authentication and secrets, verify database migrations and backups, review privacy and retention requirements, and test all role boundaries with non-production accounts.
 
-## Scaling to PostgreSQL (for huge data)
+---
 
-The schema avoids SQLite-only features so the switch is small:
-
-1. Start Postgres (a `docker-compose.yml` is included): `docker compose up -d` (set `POSTGRES_PASSWORD` in a local `.env` first).
-2. In `server/prisma/schema.prisma`, set `provider = "postgresql"`.
-3. In `server/.env`, set `DATABASE_URL` to your Postgres URL.
-4. **Development** — generate the migration: `npm --prefix server run db:migrate` (runs `prisma migrate dev`; it's interactive and writes SQL into `server/prisma/migrations/` — **commit that folder**).
-5. **Production** — apply the committed migrations non-interactively: `cd server && npx prisma migrate deploy`. Never run `migrate dev` in production (it can prompt and reset data).
-
-The API already uses pagination, DB indexes on all foreign keys and date columns, and dedicated time-series tables for financial and performance data. At the medium end (10k–50k people) add composite indexes for your hottest queries (e.g. `@@index([departmentId, status])`).
-
-## Production checklist
-
-- Set a strong `JWT_SECRET` (32+ chars) and `CLIENT_ORIGIN` — the server refuses to boot in production without them.
-- Tune `JWT_ACCESS_EXPIRES_IN` (short access token, default 15m) and `JWT_REFRESH_EXPIRES_IN` (default 7d). The client refreshes access tokens automatically; `tokenVersion` revokes both on logout/reset.
-- Auth endpoints are rate-limited; security headers are sent on every response.
-- Demo accounts on the login screen only render in dev (`import.meta.env.DEV`).
-- Run `npm --prefix server test` for the RBAC permission + route integration tests.
-- Serve the built client (`client/dist`) behind HTTPS; consider moving the JWT to an HttpOnly cookie if you expose the app publicly.
-
-## Useful scripts
-
-| Command (from root)        | Description                          |
-| -------------------------- | ------------------------------------ |
-| `npm run dev`              | Run API + web app together           |
-| `npm run seed`             | Re-seed the database (**wipes all data**, reloads demo) |
-| `npm --prefix server run db:backup` | Back up the SQLite DB to a timestamped copy |
-| `npm --prefix server run db:studio` | Open Prisma Studio (DB browser) |
-| `npm run build`            | Production build of both apps        |
-| `npm run lint`             | ESLint (flat config) across client + server |
-| `npm run format`           | Prettier-format the source           |
+*Feature descriptions reflect the repository implementation and its documented local workflow. Hosted deployment, large-scale performance, and production security are not claimed.*
