@@ -6,11 +6,10 @@
  *     generated one printed to the build log) and forces a password change at first login.
  *   - Else → skips gracefully (never fails the build) with instructions.
  */
-import { PrismaClient, Prisma } from '@prisma/client';
+import { Prisma } from '../src/generated/prisma/client';
+import { prisma } from '../src/lib/prisma';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-
-const prisma = new PrismaClient();
 
 function generatePassword(len = 16): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*?';
