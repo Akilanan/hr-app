@@ -4,7 +4,7 @@
   "private": true,
   "description": "People Management System — history card, promotions, salary changes, performance, financial & career growth, learning goals, and a performance monitoring dashboard.",
   "scripts": {
-    "setup": "npm --prefix server install && npm --prefix client install && npm run db:setup && npm run seed",
+    "setup": "npm ci && npm ci --prefix server && npm ci --prefix client && npm run db:setup && npm run seed",
     "db:setup": "npm --prefix server run db:push",
     "seed": "npm --prefix server run seed",
     "dev": "concurrently -n server,client -c blue,magenta \"npm:dev:server\" \"npm:dev:client\"",
