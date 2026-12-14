@@ -1,0 +1,88 @@
+name: Dependency audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: root
+            directory: .
+            lockfile: package-lock.json
+          - project: server
+            directory: server
+            lockfile: server/package-lock.json
+          - project: client
+            directory: client
+            lockfile: client/package-lock.json
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ${{ matrix.lockfile }}
+
+      - name: Install locked dependencies
+        run: npm ci
+        working-directory: ${{ matrix.directory }}
+
+      - name: Run npm audit
+        run: npm audit --json > audit-report.json || true
+        working-directory: ${{ matrix.directory }}
+
+      - name: Print concise audit summary
+        env:
+          PROJECT: ${{ matrix.project }}
+        working-directory: ${{ matrix.directory }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('audit-report.json', 'utf8'));
+          const vulnerabilities = report.vulnerabilities || {};
+          const rows = Object.entries(vulnerabilities).map(([name, item]) => ({
+            name,
+            severity: item.severity,
+            direct: item.isDirect,
+            range: item.range,
+            fixAvailable: item.fixAvailable,
+            via: (item.via || []).map((entry) =>
+              typeof entry === 'string'
+                ? entry
+                : { title: entry.title, url: entry.url, range: entry.range, cwe: entry.cwe }
+            )
+          }));
+          const counts = report.metadata?.vulnerabilities || {};
+          console.log(JSON.stringify({
+            project: process.env.PROJECT,
+            counts,
+            advisories: rows
+          }, null, 2));
+          if (!report.metadata && !report.error) {
+            console.log('npm audit returned no metadata; inspect audit-report.json.');
+          }
+          NODE
+
+      - name: Upload machine-readable audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ matrix.project }}
+          path: ${{ matrix.directory }}/audit-report.json
+          if-no-files-found: error
+          retention-days: 14
