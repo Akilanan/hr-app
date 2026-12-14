@@ -1,0 +1,132 @@
+name: Prepare safe dependency updates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/prepare-dependency-updates.yml
+      - package.json
+      - package-lock.json
+      - server/package.json
+      - server/package-lock.json
+      - client/package.json
+      - client/package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-and-verify:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./ci.db
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Apply compatible security updates only
+        run: |
+          npm audit fix --no-fund || true
+          npm audit fix --no-fund --prefix server || true
+          npm audit fix --no-fund --prefix client || true
+
+      - name: Clean install all workspaces
+        run: |
+          npm ci
+          npm ci --prefix server
+          npm ci --prefix client
+
+      - name: Generate Prisma client
+        working-directory: server
+        run: npx prisma generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck server
+        run: npm --prefix server run typecheck
+
+      - name: Typecheck client
+        run: npm --prefix client run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Prepare SQLite for integration tests
+        working-directory: server
+        run: |
+          sed -i 's/provider = "postgresql"/provider = "sqlite"/' prisma/schema.prisma
+          npx prisma generate
+
+      - name: Run server tests
+        run: npm --prefix server test
+
+      - name: Capture updated dependency manifests
+        if: success()
+        run: |
+          mkdir -p /tmp/dependency-updates/server /tmp/dependency-updates/client
+          cp package.json package-lock.json /tmp/dependency-updates/
+          cp server/package.json server/package-lock.json /tmp/dependency-updates/server/
+          cp client/package.json client/package-lock.json /tmp/dependency-updates/client/
+
+      - name: Upload candidate dependency updates
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safe-dependency-updates
+          path: /tmp/dependency-updates/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-update-branch:
+    needs: update-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download verified manifests
+        uses: actions/download-artifact@v4
+        with:
+          name: safe-dependency-updates
+          path: /tmp/dependency-updates
+
+      - name: Create dependency update branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp /tmp/dependency-updates/package.json package.json
+          cp /tmp/dependency-updates/package-lock.json package-lock.json
+          cp /tmp/dependency-updates/server/package.json server/package.json
+          cp /tmp/dependency-updates/server/package-lock.json server/package-lock.json
+          cp /tmp/dependency-updates/client/package.json client/package.json
+          cp /tmp/dependency-updates/client/package-lock.json client/package-lock.json
+
+          if git diff --quiet -- package.json package-lock.json server/package.json server/package-lock.json client/package.json client/package-lock.json; then
+            echo "No semver-compatible dependency updates were generated."
+            exit 0
+          fi
+
+          branch="chore/safe-dependency-updates-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add package.json package-lock.json server/package.json server/package-lock.json client/package.json client/package-lock.json
+          git commit -m "chore(deps): apply compatible security updates"
+          git push origin "$branch"
+          echo "DEPENDENCY_UPDATE_BRANCH=$branch" >> "$GITHUB_STEP_SUMMARY"
