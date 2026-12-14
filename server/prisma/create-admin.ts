@@ -13,11 +13,9 @@
  * its password reset, and existing sessions revoked. The admin must set their own
  * password at first sign-in (unless ADMIN_FORCE_CHANGE=false).
  */
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../src/lib/prisma';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-
-const prisma = new PrismaClient();
 
 function generatePassword(len = 16): string {
   // No visually ambiguous characters (no O/0/I/l/1).
