@@ -14,9 +14,9 @@ services:
     # Build ONLY compiles (no DB access): --include=dev keeps build tools (tsc, vite,
     # prisma CLI, tsx) even with NODE_ENV=production; db:generate needs no database.
     buildCommand: >-
-      npm install --include=dev &&
-      npm --prefix server install --include=dev &&
-      npm --prefix client install --include=dev &&
+      npm ci --include=dev &&
+      npm --prefix server ci --include=dev &&
+      npm --prefix client ci --include=dev &&
       npm --prefix server run db:generate &&
       npm run build
     # All DB work runs at START, when Postgres is actually reachable (the build can run

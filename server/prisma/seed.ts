@@ -4,10 +4,8 @@
  *
  * Run with: npm run seed   (from /server)  or  npm run seed (from root)
  */
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../src/lib/prisma';
 import bcrypt from 'bcryptjs';
-
-const prisma = new PrismaClient();
 
 /* --------------------------------- helpers -------------------------------- */
 

@@ -7,9 +7,9 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "db:push": "prisma db push --skip-generate && prisma generate",
+    "db:push": "prisma db push && prisma generate",
     "db:generate": "prisma generate",
-    "db:sync": "prisma db push --skip-generate",
+    "db:sync": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:backup": "node prisma/backup.mjs",
@@ -20,11 +20,9 @@
     "test": "tsx test/permissions.test.ts && tsx test/integration.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/client": "7.10.1",
+    "@prisma/adapter-pg": "7.10.1",
     "@types/compression": "^1.8.1",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.1",
@@ -39,8 +37,11 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^24.13.2",
-    "prisma": "^6.19.3",
+    "prisma": "7.10.1",
     "tsx": "^4.22.4",
     "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "effect": "3.22.1"
   }
 }

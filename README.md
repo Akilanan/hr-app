@@ -23,19 +23,20 @@ A full-stack people-management application that brings employee history, career 
 | Frontend | React, TypeScript, Vite, Recharts |
 | Backend | Node.js, Express, TypeScript |
 | Data access | Prisma ORM |
-| Local database | SQLite |
+| Database | PostgreSQL (Prisma ORM) |
 | Authentication | JWT, bcrypt |
 | Quality checks | ESLint, TypeScript, Node test scripts, GitHub Actions |
 
-The committed Prisma schema is configured for SQLite local development. A PostgreSQL deployment path is documented in `docs/DEPLOY_RENDER.md`; a passing local CI build is not proof of a configured or production deployment.
+The project uses PostgreSQL for local development and its documented Render/Supabase deployment path. Prisma ORM 7 uses the PostgreSQL driver adapter and a dedicated Prisma config file. CI provisions a disposable PostgreSQL database for integration tests; passing CI is not proof of a live production deployment.
 
 ## Run locally
 
 ### Requirements
 
-- Node.js 20 or later
+- Node.js 22 or later
 - npm
 - Git
+- Docker Desktop (for the included local PostgreSQL service)
 
 ### Setup
 
@@ -44,6 +45,12 @@ Clone the repository and open its root folder:
 ```bash
 git clone https://github.com/Akilanan/hr-app.git
 cd hr-app
+```
+
+Start the local PostgreSQL service:
+
+```bash
+docker compose up -d
 ```
 
 Create the server environment file:
@@ -74,7 +81,7 @@ Open the frontend at [http://localhost:5173](http://localhost:5173). The API run
 
 ### Local demo accounts
 
-The local `npm run seed` command creates these demo accounts:
+The local `npm run seed` command destructively resets the configured local development database and creates these demo accounts:
 
 | Role | Email |
 |---|---|
@@ -85,7 +92,7 @@ The local `npm run seed` command creates these demo accounts:
 
 **Local demo password:** `demo1234`.
 
-These credentials are intentionally limited to a disposable local database. Do not deploy the seeded accounts, password, or sample employee records. For a separate local admin, use the `create-admin` script described below.
+These credentials are intentionally limited to a disposable local development database. Do not deploy the seeded accounts, password, or sample employee records. For a separate local admin, use the `create-admin` script described below.
 
 > **Important:** `npm run seed` is destructive. It deletes the existing demo database records and recreates the sample dataset. Do not run it against a database containing data you need to keep. The seed script now refuses to run when `NODE_ENV=production`.
 
@@ -99,7 +106,7 @@ These credentials are intentionally limited to a disposable local database. Do n
 | `npm --prefix server run typecheck` | Check server TypeScript |
 | `npm --prefix client run typecheck` | Check client TypeScript |
 | `npm --prefix server test` | Run permission and API integration tests |
-| `npm run db:setup` | Create/update the local SQLite schema |
+| `npm run db:setup` | Create/update the local PostgreSQL schema |
 | `npm run seed` | **Destructively reset and load demo data** |
 | `npm --prefix server run create-admin` | Create or reset an administrator account |
 

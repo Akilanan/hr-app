@@ -46,7 +46,7 @@ function resolveJwtSecret(): string {
 }
 
 export const env = {
-  databaseUrl: get('DATABASE_URL', 'file:./dev.db'),
+  databaseUrl: get('DATABASE_URL', 'postgresql://people:changeme-in-dev@localhost:5432/people_management?schema=public'),
   jwtSecret: resolveJwtSecret(),
   // Short access token + long refresh token. JWT_EXPIRES_IN is still honored as a
   // fallback for the access TTL so older .env files keep working.

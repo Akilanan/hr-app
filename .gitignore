@@ -11,3 +11,6 @@ dev.log
 # local verification artifacts (Playwright sessions, screenshots)
 .playwright-mcp/
 /*.png
+
+# Prisma 7 generated client (regenerate with `npm --prefix server run db:generate`)
+server/src/generated/prisma/

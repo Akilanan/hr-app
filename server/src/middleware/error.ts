@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z, ZodError } from 'zod';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { ApiError } from '../lib/http';
 import { env } from '../config/env';
 
