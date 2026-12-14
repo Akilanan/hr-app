@@ -101,7 +101,7 @@ jobs:
           ref: main
 
       - name: Download verified manifests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: safe-dependency-updates
           path: /tmp/dependency-updates
