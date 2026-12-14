@@ -7,6 +7,21 @@ A full-stack people-management application that brings employee history, career 
 
 > **Project status:** student-built portfolio project / local demonstration. It uses generated sample company data and demo accounts. It has not been independently security-reviewed or validated for use with real employee or payroll data.
 
+## Architecture at a glance
+
+\`\`\`mermaid
+flowchart LR
+  User[Admin / HR / Manager / Employee] --> UI[React + TypeScript]
+  UI -->|JWT-authenticated API calls| API[Express API]
+  API --> Auth[JWT validation and role checks]
+  API --> Prisma[Prisma data access]
+  Prisma --> DB[(SQLite local database)]
+  CI[GitHub Actions] --> Checks[Lint, type checks, build and API tests]
+\`\`\`
+
+The API is the authorization boundary: UI visibility is not treated as a substitute for server-side permission checks. The current \`main\` branch documents the SQLite local workflow; the PostgreSQL / Prisma 7 migration remains a separate draft pull request.
+
+
 ## What it demonstrates
 
 - **People directory and profiles** — employee records, reporting relationships, and history timelines.
