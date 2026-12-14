@@ -6,60 +6,55 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: people
+          POSTGRES_PASSWORD: people
+          POSTGRES_DB: people_management_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U people -d people_management_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
-      # prisma generate reads the datasource url; a dummy SQLite url is enough for
-      # the type-check/lint/build steps (no DB I/O). The test step uses its own.
-      DATABASE_URL: file:./ci.db
+      DATABASE_URL: postgresql://people:people@localhost:5432/people_management_test?schema=public
+      TEST_DATABASE_URL: postgresql://people:people@localhost:5432/people_management_test?schema=public
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             package-lock.json
             server/package-lock.json
             client/package-lock.json
-
       - name: Install root dependencies
         run: npm ci
-
       - name: Install server dependencies
         run: npm ci --prefix server
-
       - name: Install client dependencies
         run: npm ci --prefix client
-
       - name: Generate Prisma client
         working-directory: server
         run: npx prisma generate
-
       - name: Lint
         run: npm run lint
-
       - name: Typecheck (server)
         run: npm --prefix server run typecheck
-
       - name: Typecheck (client)
         run: npm --prefix client run typecheck
-
-      # Build with the committed (postgresql) provider so the prod-shaped client is
-      # type-checked (e.g. the Postgres-only `mode: 'insensitive'` query option).
       - name: Build
         run: npm run build
-
-      # The integration tests spin up a throwaway SQLite DB (file:./test-integration.db),
-      # so swap the datasource to sqlite and regenerate JUST for the test step. The
-      # committed schema stays postgresql; this CI checkout is ephemeral.
-      - name: Prepare SQLite for tests
-        working-directory: server
-        run: |
-          sed -i 's/provider = "postgresql"/provider = "sqlite"/' prisma/schema.prisma
-          npx prisma generate
-
       - name: Test (server)
         run: npm --prefix server test
