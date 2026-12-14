@@ -89,25 +89,44 @@ jobs:
           const vulnerable = Object.entries(report.vulnerabilities ?? {}).map(([name, item]) => ({
             name,
             severity: item.severity,
-            direct: item.isDirect,
             range: item.range,
-            fixAvailable: item.fixAvailable
+            installedVersions: item.nodes ?? [],
+            fixAvailable: item.fixAvailable,
+            via: (item.via ?? []).map((entry) =>
+              typeof entry === 'string'
+                ? entry
+                : { name: entry.name, title: entry.title, url: entry.url, range: entry.range, cwe: entry.cwe, cvss: entry.cvss }
+            )
           }));
-          console.log(JSON.stringify(vulnerable, null, 2));
-          if ((counts.critical ?? 0) > 0 || (counts.high ?? 0) > 0) {
-            process.exit(1);
-          }
+          console.log(JSON.stringify({
+            counts,
+            topLevelPackages: report.metadata?.dependencies,
+            advisories: vulnerable
+          }, null, 2));
           NODE
 
-      - name: Upload verified lockfile and audit report
+      - name: Upload verified lockfile and full audit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: prisma7-migration-validation
           path: |
             server/package-lock.json
             server-audit.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
+
+      - name: Enforce dependency security threshold
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('server-audit.json', 'utf8'));
+          const counts = report.metadata?.vulnerabilities ?? {};
+          if ((counts.critical ?? 0) > 0 || (counts.high ?? 0) > 0) {
+            console.error('Critical/high advisories remain; see the full audit artifact.');
+            process.exit(1);
+          }
+          NODE
 
   publish-lockfile:
     needs: validate
