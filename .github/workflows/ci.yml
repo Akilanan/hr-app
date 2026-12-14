@@ -14,7 +14,7 @@ jobs:
       # the type-check/lint/build steps (no DB I/O). The test step uses its own.
       DATABASE_URL: file:./ci.db
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
