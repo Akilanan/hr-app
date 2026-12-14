@@ -14,8 +14,7 @@ so you get one HTTPS URL. Everything is described by [`render.yaml`](../render.y
    - **`ADMIN_PASSWORD`** — a temporary password you'll use once. *(Recommended to set it so
      you know it. You'll be forced to change it at first sign-in anyway. If you leave it blank,
      a random one is generated and printed in the build log.)*
-4. Click **Apply**. The build will: install deps → create the DB schema → build → create your
-   admin. Watch the logs for `[ensure-admin] First admin created.`
+4. Click **Apply**. The build installs locked dependencies, generates Prisma Client, and builds the API/web assets. The start command applies the schema, bootstraps the first admin, and loads demo data. Watch the logs for `[ensure-admin] First admin created.`
 5. Open your service URL (e.g. `https://hr-app.onrender.com`, shown in Render). Sign in with
    `ADMIN_EMAIL` + the temporary password → you're **forced to set your own password**.
 6. Add people: **Employees → Add employee** (or CSV import), then open each profile →
@@ -70,20 +69,18 @@ editor: `select * from cron.job;` · unschedule with `select cron.unschedule('ke
 
 ## Running locally after the Postgres switch
 
-The Prisma provider is now `postgresql`, so the old `file:./dev.db` SQLite path no longer
-works locally. To develop locally, either:
+The Prisma schema targets `postgresql`; the old `file:./dev.db` SQLite path is not supported. To develop locally:
 
 - **Use the included Postgres** (Docker Desktop required):
   ```powershell
   docker compose up -d
-  # set server/.env: DATABASE_URL="postgresql://people:people@localhost:5432/people_management?schema=public"
-  npm --prefix server run db:push
+  # Copy server/.env.example to server/.env; its DATABASE_URL matches the local service.
+  npm run setup
   npm run dev
   ```
-- **Or point local `.env` at the Render DB** using its *External* connection string (works
-  from anywhere). Good for a quick run without Docker.
+- **Or point local `.env` at a separate development Postgres database**. Avoid using production data for local tests.
 
-> The server test suite (`npm --prefix server test`) also needs a reachable Postgres now.
+> The server test suite (`npm --prefix server test`) needs a reachable, disposable PostgreSQL database named `people_management_test`; set `TEST_DATABASE_URL` to that database. Tests reset it before running.
 
 ## Troubleshooting
 
