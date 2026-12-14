@@ -1,26 +1,16 @@
-// People Management System — data model
-//
-// This schema is intentionally kept PostgreSQL-compatible while running on SQLite:
-//   - No native enums (SQLite/Prisma don't support them) -> String columns + app-level Zod enums
-//   - No scalar arrays / native Json -> JSON stored as String text where needed
-//   - Money stored as Int (whole currency units) for exact, portable arithmetic
-//
-// To move to PostgreSQL for huge data / high concurrency:
-//   1. Change `provider` below to "postgresql"
-//   2. Set DATABASE_URL to your Postgres connection string
-//   3. Run: npm run db:migrate
-//   (Optionally convert the documented String columns to real Postgres enums.)
+// PostgreSQL is the canonical database for local development and deployment.
+// CI uses a separate disposable PostgreSQL database for integration tests.
+// String-backed status/role values are validated at the API boundary, and
+// whole-currency Int fields avoid floating-point errors in compensation records.
 
 generator client {
-  provider = "prisma-client-js"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {
-  // PostgreSQL for cloud deployment (Render). The models below were written to be
-  // Postgres-compatible (no native enums / scalar arrays; JSON stored as text),
-  // so this is just a provider switch. For local SQLite dev, see docs/DEPLOY_RENDER.md.
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider = "postgresql"
 }
 
 /// Login accounts. Linked 1:1 to an Employee (optional for pure admins).
