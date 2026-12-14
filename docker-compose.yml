@@ -2,10 +2,9 @@
 #
 # Usage (once Docker Desktop is installed):
 #   docker compose up -d
-#   Then in server/prisma/schema.prisma set provider = "postgresql"
-#   and in server/.env set:
-#     DATABASE_URL="postgresql://people:people@localhost:5432/people_management?schema=public"
-#   Finally: npm --prefix server run db:migrate
+#   The Prisma schema already targets PostgreSQL. Set server/.env to:
+#     DATABASE_URL="postgresql://people:changeme-in-dev@localhost:5432/people_management?schema=public"
+#   Then: npm --prefix server run db:push
 services:
   db:
     image: postgres:16-alpine
