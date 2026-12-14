@@ -1,27 +1,29 @@
 /**
- * Route-level integration tests — exercise the real Express app + a throwaway
- * SQLite database over HTTP. Dependency-free (Node's built-in fetch + a tiny
- * runner), so no vitest/supertest needed.
+ * Route-level integration tests — exercise the real Express app against an
+ * isolated PostgreSQL test database over HTTP. Dependency-free (Node's built-in
+ * fetch + a tiny runner), so no vitest/supertest needed.
  *
- * Run with: npm test   (from /server)
- *
- * It spins up a dedicated test DB (test-integration.db), applies the schema with
- * `prisma db push --force-reset`, seeds a small fixture, starts the app on an
- * ephemeral port, runs the cases, then tears everything down.
+ * Run with: npm test (from /server), with TEST_DATABASE_URL set to a dedicated
+ * database named people_management_test. The test suite resets that database.
  */
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Server } from 'node:http';
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TEST_DB_FILE = join(SERVER_DIR, 'prisma', 'test-integration.db');
+const TEST_DATABASE_URL =
+  process.env.TEST_DATABASE_URL ??
+  'postgresql://people:people@127.0.0.1:5432/people_management_test?schema=public';
+
+if (!new URL(TEST_DATABASE_URL).pathname.endsWith('/people_management_test')) {
+  throw new Error('Refusing to reset a database unless its name is people_management_test.');
+}
 
 // Point the app at the throwaway DB BEFORE anything imports prisma/config.
 // (dotenv does not override already-set vars, so server/.env is ignored here.)
-process.env.DATABASE_URL = 'file:./test-integration.db';
+process.env.DATABASE_URL = TEST_DATABASE_URL;
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'integration-test-secret-please-ignore-1234567890';
 process.env.JWT_ACCESS_EXPIRES_IN = '15m';
@@ -41,19 +43,12 @@ async function test(name: string, fn: () => Promise<void> | void) {
   }
 }
 
-function cleanupDbFiles() {
-  for (const suffix of ['', '-journal', '-wal', '-shm']) {
-    rmSync(TEST_DB_FILE + suffix, { force: true });
-  }
-}
-
 async function main() {
-  // Delete any stale test DB first, so `db push` creates a fresh schema on an
-  // empty file — non-destructive (no --force-reset needed, nothing to lose).
-  cleanupDbFiles();
-  execSync('npx prisma db push --skip-generate', {
+  // Reset only the explicitly named test database. The guard above prevents
+  // accidental resets of a developer's normal database or a production URL.
+  execSync('npx prisma db push --force-reset --skip-generate', {
     cwd: SERVER_DIR,
-    env: { ...process.env, DATABASE_URL: 'file:./test-integration.db' },
+    env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: 'pipe',
   });
 
@@ -670,7 +665,6 @@ async function main() {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();
-    cleanupDbFiles();
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
@@ -679,6 +673,5 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
-  cleanupDbFiles();
   process.exit(1);
 });
